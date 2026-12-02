@@ -1,0 +1,78 @@
+import type { CSSProperties } from 'react'
+import { advise, envelopeBalances, fmt, fmtDate, period, safeToSpendToday } from '../logic'
+import { useSheets } from '../sheets'
+import { Capsule, TxRow, type Data } from '../ui'
+
+const TONE = { warn: 'var(--warn)', good: 'var(--good)', info: 'var(--info)' }
+
+export default function Home({ data }: { data: Data }) {
+  const { openEnvelope, openTx, openAdd, openDistribute } = useSheets()
+  const p = period((data.settings.periodStart as string) ?? null)
+  const bal = envelopeBalances(data.txs)
+  const safe = safeToSpendToday(data.envs, bal, data.txs, p)
+  const mine = data.envs.filter((e) => e.owner === 'me')
+  const advice = advise(data.envs, data.accounts, data.txs, p).slice(0, 4)
+  const pendingIncome = data.txs.find((t) => t.type === 'income' && t.status === 'inbox' && t.incomeKind === 'stipend')
+  const recent = data.txs.filter((t) => t.status === 'done' && t.type !== 'opening').slice(0, 6)
+  const hour = new Date().getHours()
+
+  return (
+    <>
+      <div className="between">
+        <span className="muted" style={{ fontWeight: 700 }}>{hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}</span>
+        <span className="dim" style={{ fontSize: 14 }}>Payday {fmtDate(p.nextPay.toISOString())}</span>
+      </div>
+
+      <section className="hero" aria-label="Safe to spend today">
+        <div className="label" style={{ marginTop: 14 }}>Safe to spend today</div>
+        <div className="amount" style={{ color: safe.left < 0 ? 'var(--warn)' : undefined }}>
+          {fmt(safe.left).replace(' ₸', '')}<small>₸</small>
+        </div>
+        <div className="meta">
+          {safe.spentToday > 0 ? `${fmt(safe.spentToday)} spent today of ${fmt(safe.perDay)}` : `${fmt(safe.perDay)} a day from Food and Personal`} · {p.daysLeft} {p.daysLeft === 1 ? 'day' : 'days'} to payday
+        </div>
+        <div className="daybar" role="progressbar" aria-label="Period progress" aria-valuenow={Math.round(p.elapsed * 100)}><i style={{ width: `${p.elapsed * 100}%` }} /></div>
+      </section>
+
+      {pendingIncome && (
+        <div className="card section" style={{ borderColor: 'var(--good)' }}>
+          <div className="between">
+            <div><h3>{fmt(pendingIncome.amount)} stipend arrived</h3><p className="muted" style={{ margin: '4px 0 0', fontSize: 14 }}>Give every tenge a job.</p></div>
+            <button className="btn small" onClick={() => openDistribute(pendingIncome.id)}>Distribute</button>
+          </div>
+        </div>
+      )}
+
+      <section className="section">
+        <div className="between"><h2>Envelopes</h2><button className="link" onClick={() => openAdd({ mode: 'move' })}>Move money</button></div>
+        <div className="capsules">
+          {mine.map((e) => <Capsule key={e.id} env={e} balance={bal.get(e.id) ?? 0} onClick={() => openEnvelope(e.id)} />)}
+        </div>
+      </section>
+
+      {advice.length > 0 && (
+        <section className="section">
+          <div className="between"><h2>Worth a look</h2></div>
+          <div className="stack">
+            {advice.map((a) => (
+              <div key={a.id} className="advice" style={{ '--tone': TONE[a.tone] } as CSSProperties}>
+                <div>
+                  <h3>{a.title}</h3>
+                  <p>{a.body}</p>
+                  {a.action && <a href={a.action.href}>{a.action.label}</a>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="section">
+        <div className="between"><h2>Recent</h2></div>
+        {recent.length
+          ? recent.map((t) => <TxRow key={t.id} tx={t} envs={data.envs} accounts={data.accounts} onClick={() => openTx(t.id)} />)
+          : <p className="empty-note">No spending yet. Tap + to add your first expense.</p>}
+      </section>
+    </>
+  )
+}

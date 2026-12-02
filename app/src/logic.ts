@@ -1,0 +1,310 @@
+import { db, uid, getSetting, setSetting, type Account, type Envelope, type Tx, type Owner, type ClassKind } from './db'
+
+const DAY = 86_400_000
+
+export const fmt = (n: number) =>
+  `${n < 0 ? '−' : ''}${Math.abs(Math.round(n)).toLocaleString('ru-RU').replace(/ /g, ' ')} ₸`
+
+export const fmtShort = (n: number) => {
+  const a = Math.abs(n)
+  const s = a >= 1000 ? `${(a / 1000).toFixed(a % 1000 === 0 || a >= 100_000 ? 0 : 1)}k` : `${Math.round(a)}`
+  return `${n < 0 ? '−' : ''}${s}`
+}
+
+export const fmtDate = (iso: string) =>
+  new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+
+export const fmtTime = (iso: string) =>
+  new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+
+/* ---------- balances ---------- */
+
+export function envelopeBalances(txs: Tx[]): Map<string, number> {
+  const m = new Map<string, number>()
+  const add = (id: string | undefined, v: number) => id && m.set(id, (m.get(id) ?? 0) + v)
+  for (const t of txs) {
+    if (t.status !== 'done') continue
+    switch (t.type) {
+      case 'opening':
+      case 'adjust':
+        if (t.envelopeId) add(t.envelopeId, t.amount)
+        break
+      case 'income':
+        t.allocations?.forEach((a) => add(a.envelopeId, a.amount))
+        break
+      case 'expense':
+        add(t.envelopeId, -t.amount)
+        break
+      case 'move':
+        add(t.envelopeId, -t.amount)
+        add(t.toEnvelopeId, t.amount)
+        break
+    }
+  }
+  return m
+}
+
+/** Account balances include inbox items: the money has physically moved even if unsorted. */
+export function accountBalances(accounts: Account[], txs: Tx[]): Map<string, number> {
+  const m = new Map<string, number>(accounts.map((a) => [a.id, a.opening]))
+  const add = (id: string | undefined, v: number) => id && m.set(id, (m.get(id) ?? 0) + v)
+  for (const t of txs) {
+    switch (t.type) {
+      case 'opening':
+      case 'adjust':
+        if (t.accountId) add(t.accountId, t.amount)
+        break
+      case 'income':
+        add(t.accountId, t.amount)
+        break
+      case 'expense':
+        add(t.accountId, -t.amount)
+        break
+      case 'transfer':
+        add(t.accountId, -t.amount)
+        add(t.toAccountId, t.amount)
+        break
+    }
+  }
+  return m
+}
+
+/* ---------- period (payday to payday) ---------- */
+
+export interface Period {
+  start: Date
+  nextPay: Date
+  daysLeft: number
+  daysTotal: number
+  elapsed: number // 0..1
+}
+
+export function period(startIso: string | null, now = new Date()): Period {
+  const start = startIso ? new Date(startIso) : new Date(now.getFullYear(), now.getMonth() - (now.getDate() >= 22 ? 0 : 1), 22)
+  const nextPay = new Date(start)
+  nextPay.setMonth(nextPay.getMonth() + 1)
+  const daysTotal = Math.max(1, Math.round((nextPay.getTime() - start.getTime()) / DAY))
+  const daysLeft = Math.max(1, Math.ceil((nextPay.getTime() - now.getTime()) / DAY))
+  const elapsed = Math.min(1, Math.max(0, (now.getTime() - start.getTime()) / (nextPay.getTime() - start.getTime())))
+  return { start, nextPay, daysLeft, daysTotal, elapsed }
+}
+
+const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString()
+
+export function safeToSpendToday(envs: Envelope[], bal: Map<string, number>, txs: Tx[], p: Period, now = new Date()) {
+  const daily = envs.filter((e) => e.daily).map((e) => e.id)
+  const balance = daily.reduce((s, id) => s + (bal.get(id) ?? 0), 0)
+  const spentToday = txs
+    .filter((t) => t.type === 'expense' && t.status === 'done' && daily.includes(t.envelopeId ?? '') && sameDay(new Date(t.date), now) && new Date(t.date) >= p.start)
+    .reduce((s, t) => s + t.amount, 0)
+  const perDay = (balance + spentToday) / p.daysLeft
+  return { left: Math.floor(perDay - spentToday), perDay: Math.floor(perDay), spentToday, balance }
+}
+
+export function spentInPeriod(txs: Tx[], envelopeId: string, from: Date, to = new Date(8.64e15)) {
+  return txs
+    .filter((t) => t.type === 'expense' && t.status === 'done' && t.envelopeId === envelopeId)
+    .filter((t) => { const d = new Date(t.date); return d >= from && d < to })
+    .reduce((s, t) => s + t.amount, 0)
+}
+
+/* ---------- advice (rule based) ---------- */
+
+export interface Advice {
+  id: string
+  tone: 'warn' | 'good' | 'info'
+  title: string
+  body: string
+  action?: { label: string; href: string }
+}
+
+export function advise(envs: Envelope[], accounts: Account[], txs: Tx[], p: Period, now = new Date()): Advice[] {
+  const out: Advice[] = []
+  const bal = envelopeBalances(txs)
+  const acc = accountBalances(accounts, txs)
+  const byId = new Map(envs.map((e) => [e.id, e]))
+
+  const inbox = txs.filter((t) => t.status === 'inbox').length
+  if (inbox) out.push({ id: 'inbox', tone: 'info', title: `${inbox} to sort in Inbox`, body: 'Sorted spending keeps every envelope honest. It takes a few swipes.', action: { label: 'Open Inbox', href: '#/inbox' } })
+
+  for (const e of envs) {
+    const b = bal.get(e.id) ?? 0
+    if (b < 0) out.push({ id: `neg-${e.id}`, tone: 'warn', title: `${e.name} is at ${fmt(b)}`, body: `Cover it by moving money from Buffer or another envelope so the hole doesn't follow you into next period.` })
+  }
+
+  for (const e of envs.filter((x) => x.daily)) {
+    const spent = spentInPeriod(txs, e.id, p.start)
+    const b = bal.get(e.id) ?? 0
+    if (spent <= 0 || b <= 0) continue
+    const daysIn = Math.max(1, p.daysTotal - p.daysLeft)
+    const burn = spent / daysIn
+    if (burn * p.daysLeft > b * 1.05) {
+      const runOut = new Date(now.getTime() + (b / burn) * DAY)
+      out.push({ id: `pace-${e.id}`, tone: 'warn', title: `${e.name} runs out around ${fmtDate(runOut.toISOString())}`, body: `You spend about ${fmt(burn)} a day. To reach payday on ${fmtDate(p.nextPay.toISOString())}, keep it under ${fmt(b / p.daysLeft)} a day.` })
+    } else if (p.elapsed > 0.5 && burn * p.daysLeft < b * 0.7) {
+      out.push({ id: `pace-good-${e.id}`, tone: 'good', title: `${e.name} is on track`, body: `At this pace about ${fmt(b - burn * p.daysLeft)} will be left on payday.` })
+    }
+  }
+
+  // previous-period spike
+  const prevStart = new Date(p.start); prevStart.setMonth(prevStart.getMonth() - 1)
+  for (const e of envs.filter((x) => x.owner === 'me' && x.id !== 'emergency')) {
+    const prev = spentInPeriod(txs, e.id, prevStart, p.start)
+    const cur = spentInPeriod(txs, e.id, p.start)
+    if (prev > 3000 && cur > prev * 1.3) out.push({ id: `spike-${e.id}`, tone: 'warn', title: `${e.name} is up ${Math.round((cur / prev - 1) * 100)}%`, body: `${fmt(cur)} this period against ${fmt(prev)} in the whole last one.` })
+  }
+
+  const emergencyIn = txs.some((t) => t.status === 'done' && new Date(t.date) >= p.start && (t.allocations?.some((a) => a.envelopeId === 'emergency') || t.toEnvelopeId === 'emergency'))
+  if (!emergencyIn && p.elapsed > 0.15 && byId.has('emergency')) out.push({ id: 'emergency', tone: 'info', title: 'Emergency Fund got nothing this period', body: `Your plan is ${fmt(byId.get('emergency')!.plan)} each payday. Even part of it keeps the habit alive.` })
+
+  const owed = txs.filter((t) => t.type === 'move' && t.borrowed && !t.repaidById && t.status === 'done')
+  for (const t of owed) {
+    const from = byId.get(t.envelopeId ?? '')
+    const to = byId.get(t.toEnvelopeId ?? '')
+    if (from && to) out.push({ id: `owe-${t.id}`, tone: 'info', title: `${to.name} owes ${from.name} ${fmt(t.amount)}`, body: `Borrowed on ${fmtDate(t.date)}. Pay it back at the next Distribute.` })
+  }
+
+  // unsorted Inbox items have left the account but not an envelope yet — don't count them as a mismatch
+  const pending = txs.filter((t) => t.status === 'inbox').reduce((s, t) => s + (t.type === 'expense' ? t.amount : t.type === 'income' ? -t.amount : 0), 0)
+  const totalAcc = [...acc.values()].reduce((s, v) => s + v, 0) + pending
+  const totalEnv = [...bal.values()].reduce((s, v) => s + v, 0)
+  const unassigned = totalAcc - totalEnv
+  if (Math.abs(unassigned) >= 500) out.push({ id: 'unassigned', tone: unassigned > 0 ? 'info' : 'warn', title: unassigned > 0 ? `${fmt(unassigned)} isn't in any envelope` : `Envelopes hold ${fmt(-unassigned)} more than your accounts`, body: unassigned > 0 ? 'Give it a job: Buffer, Emergency Fund or a goal.' : 'Something was spent but not recorded, or a balance is off. Check your accounts in More.', action: { label: 'Check accounts', href: '#/more' } })
+
+  // class pace
+  const spendEnv = byId.get('class-spend')
+  if (spendEnv) {
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
+    const classSpent = spentInPeriod(txs, 'class-spend', monthStart)
+    const cb = bal.get('class-spend') ?? 0
+    if (now.getDate() < 20 && classSpent > 0 && cb < classSpent * 0.25) out.push({ id: 'class-pace', tone: 'warn', title: 'Class: Spend is almost empty', body: `${fmt(classSpent)} spent since the 1st, ${fmt(cb)} left. Big plans can use Class: Reserve on purpose.` })
+  }
+
+  const rank = { warn: 0, info: 1, good: 2 }
+  return out.sort((a, b) => rank[a.tone] - rank[b.tone])
+}
+
+/* ---------- merchant rules ---------- */
+
+export const normMerchant = (s?: string) =>
+  (s ?? '').toLowerCase().replace(/[^a-zа-яёәіңғүұқөһ ]/gi, ' ').replace(/\s+/g, ' ').trim()
+
+export async function learnRule(merchant: string | undefined, owner: Owner, envelopeId?: string, classKind?: ClassKind) {
+  const key = normMerchant(merchant)
+  if (!key) return
+  const prev = await db.rules.get(key)
+  const same = prev && prev.owner === owner && prev.envelopeId === envelopeId && prev.classKind === classKind
+  await db.rules.put({ key, owner, envelopeId, classKind, hits: same ? prev.hits + 1 : 1 })
+}
+
+export async function suggestFor(merchant?: string) {
+  const key = normMerchant(merchant)
+  return key ? db.rules.get(key) : undefined
+}
+
+/* ---------- intake (notifications via MacroDroid → #/intake?...) ---------- */
+
+const IN_WORDS = /(пополнени|поступлени|зачислени|вам перев|получен|входящ|кешбэк|cashback|возврат)/i
+const OUT_WORDS = /(покупк|оплат|перевод|списани|снятие)/i
+
+export interface Parsed { amount: number; direction: 'in' | 'out'; merchant?: string }
+
+export function parseNotification(text: string): Parsed | null {
+  const m = text.match(/(\d{1,3}(?:[  ]\d{3})+|\d+)(?:[.,](\d{1,2}))?\s*(₸|тг|kzt|т\b)/i)
+  if (!m) return null
+  const amount = Math.round(Number(m[1].replace(/[  ]/g, '') + (m[2] ? `.${m[2]}` : '')))
+  if (!amount) return null
+  const direction: 'in' | 'out' = IN_WORDS.test(text) && !/покупк|оплат/i.test(text) ? 'in' : OUT_WORDS.test(text) ? 'out' : 'out'
+  const merchant = text
+    .replace(m[0], ' ')
+    .replace(/(покупка|оплата|перевод|пополнение|поступление|зачисление|баланс[^.]*|доступно[^.]*|kaspi gold|kaspi|bcc|карта\s*\*?\d+)/gi, ' ')
+    .replace(/[:•|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 40)
+  return { amount, direction, merchant: merchant || undefined }
+}
+
+/** Handle `#/intake?text=...&src=kaspi` or `#/intake?amount=2350&dir=out&merchant=Magnum&src=kaspi`. */
+export async function intakeFromHash(hash: string): Promise<Tx | null> {
+  const q = new URLSearchParams(hash.split('?')[1] ?? '')
+  const src = (q.get('src') ?? 'kaspi').toLowerCase()
+  const text = q.get('text') ?? ''
+  let parsed: Parsed | null = null
+  if (q.get('amount')) parsed = { amount: Math.round(Number(q.get('amount'))), direction: q.get('dir') === 'in' ? 'in' : 'out', merchant: q.get('merchant') ?? undefined }
+  else if (text) parsed = parseNotification(text)
+  if (!parsed || !parsed.amount) return null
+
+  // de-dupe identical notification within 3 minutes
+  const since = new Date(Date.now() - 3 * 60_000).toISOString()
+  const recent = await db.txs.where('date').above(since).toArray()
+  if (recent.some((t) => t.amount === parsed!.amount && (t.raw === text || normMerchant(t.merchant) === normMerchant(parsed!.merchant)))) return null
+
+  const accountId = src.includes('bcc') ? 'bcc' : src.includes('cash') ? 'cash' : 'kaspi'
+  const tx: Tx = {
+    id: uid(),
+    date: new Date().toISOString(),
+    type: parsed.direction === 'in' ? 'income' : 'expense',
+    amount: parsed.amount,
+    status: 'inbox',
+    source: 'notification',
+    accountId,
+    merchant: parsed.merchant,
+    raw: text || undefined,
+  }
+  // auto-sort when a rule is confident
+  const rule = parsed.direction === 'out' ? await suggestFor(tx.merchant) : undefined
+  if (rule && rule.hits >= 3) {
+    tx.status = 'done'
+    if (rule.owner === 'class') { tx.envelopeId = 'class-spend'; tx.classKind = rule.classKind ?? 'other' }
+    else tx.envelopeId = rule.envelopeId
+  }
+  await db.txs.add(tx)
+  return tx
+}
+
+/* ---------- backup ---------- */
+
+export async function exportBackup() {
+  const data = {
+    app: 'qazyna',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    accounts: await db.accounts.toArray(),
+    envelopes: await db.envelopes.toArray(),
+    txs: await db.txs.toArray(),
+    rules: await db.rules.toArray(),
+    settings: await db.settings.toArray(),
+  }
+  const blob = new Blob([JSON.stringify(data)], { type: 'application/json' })
+  const name = `qazyna-backup-${new Date().toISOString().slice(0, 10)}.json`
+  const file = new File([blob], name, { type: 'application/json' })
+  let shared = false
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: 'Qazyna backup' }); shared = true }
+    catch { /* share cancelled — fall back to download */ }
+  }
+  if (!shared) {
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = name
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  }
+  await setSetting('lastBackup', new Date().toISOString())
+}
+
+export async function importBackup(file: File) {
+  const data = JSON.parse(await file.text())
+  if (data.app !== 'qazyna') throw new Error('This file is not a Qazyna backup.')
+  await db.transaction('rw', [db.accounts, db.envelopes, db.txs, db.rules, db.settings], async () => {
+    await Promise.all([db.accounts.clear(), db.envelopes.clear(), db.txs.clear(), db.rules.clear(), db.settings.clear()])
+    await db.accounts.bulkPut(data.accounts)
+    await db.envelopes.bulkPut(data.envelopes)
+    await db.txs.bulkPut(data.txs)
+    await db.rules.bulkPut(data.rules)
+    await db.settings.bulkPut(data.settings)
+  })
+}
+
+export const periodStartSetting = () => getSetting<string | null>('periodStart', null)

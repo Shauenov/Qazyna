@@ -1,0 +1,74 @@
+# Finances PWA — Spec
+
+Personal + group-fund money manager. Android PWA, English UI, currency ₸ (KZT).
+All data lives on the phone (IndexedDB). Backup = export/import JSON file.
+Hosted on GitHub Pages (shell only — no data leaves the phone).
+
+## Money model
+
+**Accounts** — where money physically is: `BCC` (sectors), `Kaspi Gold`, `Cash`.
+**Envelopes** — what money is for. A BCC→Kaspi transfer is a *move*, not an expense.
+An expense = account debit + envelope debit.
+
+### Personal envelopes (income arrives in one or more payments around payday)
+| Envelope | Plan / period | Leftover at period end |
+|---|---|---|
+| 🛡️ Emergency Fund | fixed amount | accumulates |
+| 🍜 Food (incl. transport) | fixed amount | user decides on Monthly Wrapped (default → Emergency) |
+| 🛍️ Personal | fixed amount | user decides (default → Emergency) |
+| 🎁 Gifts | fixed amount | accumulates |
+| 🚀 Growth (AI subs etc.) | fixed amount | accumulates |
+| 🧩 Buffer | the rest | accumulates |
+
+- Fixed amounts, not percentages.
+- **Budget period = payday to payday** (main income lands late in the month). Period starts when stipend income is recorded.
+- **Distribute** button splits income into envelopes by plan.
+- Moving between envelopes allowed; optional **Borrowed** flag → app remembers debt and suggests repaying next period.
+- Expense type **Family** (money sent to family) tracked separately.
+
+### Class Fund (monthly group money, arrives early in the month)
+- Single common pot, no per-student balances.
+- Auto split 50/50 on arrival: **Class: Spend** / **Class: Reserve**.
+- Spend leftover carries over in Spend. Reserve accumulates; using it is a deliberate action.
+- Kept in a separate BCC sector, but spent via Kaspi mixed with personal money.
+- Expense kinds: Activities, Items, Food & Treats, Other.
+- **Report**: income, spend by kind, list of expenses, Spend/Reserve balances; on-screen + PDF/image export; optional receipt photo.
+- **Class Event**: plan an activity (e.g. Bowling 40 000), fund contribution + student contributions (incoming Kaspi transfers linked to event, not counted as personal income).
+
+## Transaction intake
+1. **Kaspi + BCC notifications** (Android, MacroDroid → opens PWA URL with data in `#hash`, never sent to a server) → lands in **Inbox**.
+2. **Kaspi Gold PDF statement import** via Android share → parsed, deduped → Inbox.
+3. **Manual quick add** (also from icon long-press shortcut).
+
+### Inbox
+Cards of unsorted transactions. Swipe left = **Me** (envelope auto-suggested from merchant), swipe right = **Class** (pick kind).
+Incoming money options: Income → Buffer, Refund (back to source envelope), Debt repaid, Class contribution.
+Merchant → envelope rules learned automatically; confident matches auto-sort.
+
+## Motivation & extras
+- Home: **Safe to spend today** until next payday.
+- **Streak** for daily Inbox clearing.
+- **Monthly Wrapped** — period recap + leftover decisions.
+- **Goals** with savings and ETA forecast.
+- **Badges**.
+- **Subscriptions** — detect recurring payments, warn before charge.
+- **Wishlist** with 48h cooling-off.
+- **Debts** — who owes me / whom I owe, reminders.
+- **Quick Add** app shortcuts.
+- **Weekly Check-in** — reconcile balances with bank, clear Inbox, week summary.
+- **No-spend calendar** — later.
+
+## Advice
+Rule-based now (clear, specific rules: overspend pace, run-out forecast, category spikes vs previous period, untouched Emergency Fund, upcoming subscriptions, borrowed not repaid). Gemini API (AI Studio free tier) "Month review" later.
+
+## Visual
+Dark premium base + playful accents: each envelope has its own color and emoji, rich background, smooth animations (swipes, distribution). Light theme toggle later. No PIN.
+
+## Onboarding
+Enter current balances (BCC sectors, Kaspi, Cash) + import 2–3 months of Kaspi statements to learn merchants.
+
+## Phases
+1. **Core**: data model, onboarding, envelopes, Distribute, manual add, Inbox with swipes, transfers/borrowed, Class Fund + report, Safe-to-spend home, backup, PWA install, design system.
+2. **Automation**: notification intake (needs real notification samples), Kaspi PDF import (needs sample), merchant rules.
+3. **Planning**: Class Events, Goals, Subscriptions, Wishlist, Debts, Weekly Check-in.
+4. **Fun**: Monthly Wrapped, streaks, badges, no-spend calendar, advice engine polish, Gemini.
