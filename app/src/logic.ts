@@ -1,4 +1,4 @@
-import { db, uid, getSetting, setSetting, type Account, type Envelope, type Tx, type Owner, type ClassKind } from './db'
+import { db, uid, getSetting, setSetting, ALL_TABLES, type Account, type Envelope, type Tx, type Owner, type ClassKind } from './db'
 
 const DAY = 86_400_000
 
@@ -266,16 +266,8 @@ export async function intakeFromHash(hash: string): Promise<Tx | null> {
 /* ---------- backup ---------- */
 
 export async function exportBackup() {
-  const data = {
-    app: 'qazyna',
-    version: 1,
-    exportedAt: new Date().toISOString(),
-    accounts: await db.accounts.toArray(),
-    envelopes: await db.envelopes.toArray(),
-    txs: await db.txs.toArray(),
-    rules: await db.rules.toArray(),
-    settings: await db.settings.toArray(),
-  }
+  const data: Record<string, unknown> = { app: 'qazyna', version: 2, exportedAt: new Date().toISOString() }
+  for (const t of ALL_TABLES()) data[t.name] = await t.toArray()
   const blob = new Blob([JSON.stringify(data)], { type: 'application/json' })
   const name = `qazyna-backup-${new Date().toISOString().slice(0, 10)}.json`
   const file = new File([blob], name, { type: 'application/json' })
@@ -297,13 +289,11 @@ export async function exportBackup() {
 export async function importBackup(file: File) {
   const data = JSON.parse(await file.text())
   if (data.app !== 'qazyna') throw new Error('This file is not a Qazyna backup.')
-  await db.transaction('rw', [db.accounts, db.envelopes, db.txs, db.rules, db.settings], async () => {
-    await Promise.all([db.accounts.clear(), db.envelopes.clear(), db.txs.clear(), db.rules.clear(), db.settings.clear()])
-    await db.accounts.bulkPut(data.accounts)
-    await db.envelopes.bulkPut(data.envelopes)
-    await db.txs.bulkPut(data.txs)
-    await db.rules.bulkPut(data.rules)
-    await db.settings.bulkPut(data.settings)
+  await db.transaction('rw', ALL_TABLES(), async () => {
+    for (const t of ALL_TABLES()) {
+      await t.clear()
+      if (Array.isArray(data[t.name])) await (t as unknown as { bulkPut: (x: unknown[]) => Promise<unknown> }).bulkPut(data[t.name])
+    }
   })
 }
 

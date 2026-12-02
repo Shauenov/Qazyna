@@ -11,9 +11,13 @@ export function useData() {
   const accounts = useLiveQuery(() => db.accounts.orderBy('order').toArray(), [])
   const txs = useLiveQuery(() => db.txs.orderBy('date').reverse().toArray(), [])
   const settings = useLiveQuery(() => db.settings.toArray(), [])
-  if (!envs || !accounts || !txs || !settings) return null
+  const wishes = useLiveQuery(() => db.wishes.toArray(), [])
+  const debts = useLiveQuery(() => db.debts.toArray(), [])
+  const subs = useLiveQuery(() => db.subs.toArray(), [])
+  const events = useLiveQuery(() => db.events.orderBy('date').toArray(), [])
+  if (!envs || !accounts || !txs || !settings || !wishes || !debts || !subs || !events) return null
   const s = Object.fromEntries(settings.map((x) => [x.key, x.value])) as Record<string, unknown>
-  return { envs, accounts, txs, settings: s }
+  return { envs, accounts, txs, settings: s, wishes, debts, subs, events }
 }
 export type Data = NonNullable<ReturnType<typeof useData>>
 
@@ -205,3 +209,5 @@ export const IconInbox = I('M3 13h5l2 3h4l2-3h5M5 5h14l2 8v6a1 1 0 0 1-1 1H4a1 1
 export const IconClass = I('M16 19v-1a4 4 0 0 0-8 0v1M12 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6M21 19v-1a3 3 0 0 0-3-3M17 5a3 3 0 0 1 0 6M3 19v-1a3 3 0 0 1 3-3M7 5a3 3 0 0 0 0 6')
 export const IconMore = I('M4 6h16M4 12h16M4 18h10')
 export const IconPlus = I('M12 5v14M5 12h14')
+export const IconPlan = I('M4 20V10M10 20V4M16 20v-7M22 20H2')
+export const IconSettings = I('M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z')

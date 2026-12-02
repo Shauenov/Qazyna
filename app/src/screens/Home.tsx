@@ -1,7 +1,9 @@
-import type { CSSProperties } from 'react'
+import { useState, type CSSProperties } from 'react'
+import { CheckIn } from '../checkin'
 import { advise, envelopeBalances, fmt, fmtDate, period, safeToSpendToday } from '../logic'
+import { checkinDue, planAdvice, streak } from '../plan'
 import { useSheets } from '../sheets'
-import { Capsule, TxRow, type Data } from '../ui'
+import { Capsule, IconSettings, Sheet, TxRow, type Data } from '../ui'
 
 const TONE = { warn: 'var(--warn)', good: 'var(--good)', info: 'var(--info)' }
 
@@ -10,8 +12,12 @@ export default function Home({ data }: { data: Data }) {
   const p = period((data.settings.periodStart as string) ?? null)
   const bal = envelopeBalances(data.txs)
   const safe = safeToSpendToday(data.envs, bal, data.txs, p)
-  const mine = data.envs.filter((e) => e.owner === 'me')
-  const advice = advise(data.envs, data.accounts, data.txs, p).slice(0, 4)
+  const mine = data.envs.filter((e) => e.owner === 'me' && !e.goal)
+  const rank = { warn: 0, info: 1, good: 2 }
+  const advice = [...advise(data.envs, data.accounts, data.txs, p), ...planAdvice(data, bal)].sort((a, b) => rank[a.tone] - rank[b.tone]).slice(0, 5)
+  const st = streak(data.settings.streakDays as string[] | undefined)
+  const [checkin, setCheckin] = useState(false)
+  const due = checkinDue(data.settings.lastCheckin as string | undefined)
   const pendingIncome = data.txs.find((t) => t.type === 'income' && t.status === 'inbox' && t.incomeKind === 'stipend')
   const recent = data.txs.filter((t) => t.status === 'done' && t.type !== 'opening').slice(0, 6)
   const hour = new Date().getHours()
@@ -20,7 +26,10 @@ export default function Home({ data }: { data: Data }) {
     <>
       <div className="between">
         <span className="muted" style={{ fontWeight: 700 }}>{hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}</span>
-        <span className="dim" style={{ fontSize: 14 }}>Payday {fmtDate(p.nextPay.toISOString())}</span>
+        <span className="row">
+          {st.n > 0 && <span className={`streak${st.today ? '' : ' cold'}`} title="Days in a row with the Inbox cleared">🔥 {st.n}</span>}
+          <a href="#/more" className="icon-btn" aria-label="Settings"><IconSettings /></a>
+        </span>
       </div>
 
       <section className="hero" aria-label="Safe to spend today">
@@ -29,15 +38,27 @@ export default function Home({ data }: { data: Data }) {
           {fmt(safe.left).replace(' ₸', '')}<small>₸</small>
         </div>
         <div className="meta">
-          {safe.spentToday > 0 ? `${fmt(safe.spentToday)} spent today of ${fmt(safe.perDay)}` : `${fmt(safe.perDay)} a day from Food and Personal`} · {p.daysLeft} {p.daysLeft === 1 ? 'day' : 'days'} to payday
+          {safe.spentToday > 0 ? `${fmt(safe.spentToday)} spent today of ${fmt(safe.perDay)}` : `${fmt(safe.perDay)} a day from Food and Personal`} · {p.daysLeft} {p.daysLeft === 1 ? 'day' : 'days'} to payday on {fmtDate(p.nextPay.toISOString())}
         </div>
         <div className="daybar" role="progressbar" aria-label="Period progress" aria-valuenow={Math.round(p.elapsed * 100)}><i style={{ width: `${p.elapsed * 100}%` }} /></div>
       </section>
 
+      {due && (
+        <div className="card section checkin-card">
+          <div className="between">
+            <div><h3>Weekly check-in</h3><p className="muted" style={{ margin: '4px 0 0', fontSize: 14 }}>Two minutes: sort, match balances, see the week.</p></div>
+            <button className="btn small" onClick={() => setCheckin(true)}>Start</button>
+          </div>
+        </div>
+      )}
+      <Sheet open={checkin} onClose={() => setCheckin(false)} title="Weekly check-in">
+        {checkin && <CheckIn data={data} done={() => setCheckin(false)} />}
+      </Sheet>
+
       {pendingIncome && (
         <div className="card section" style={{ borderColor: 'var(--good)' }}>
           <div className="between">
-            <div><h3>{fmt(pendingIncome.amount)} stipend arrived</h3><p className="muted" style={{ margin: '4px 0 0', fontSize: 14 }}>Give every tenge a job.</p></div>
+            <div><h3>{fmt(pendingIncome.amount)} payday money arrived</h3><p className="muted" style={{ margin: '4px 0 0', fontSize: 14 }}>Give every tenge a job.</p></div>
             <button className="btn small" onClick={() => openDistribute(pendingIncome.id)}>Distribute</button>
           </div>
         </div>

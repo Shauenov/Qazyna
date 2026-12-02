@@ -4,7 +4,7 @@ import { envelopeBalances, fmt, learnRule, period, spentInPeriod, suggestFor } f
 import { AccountSeg, AmountPad, EnvelopeChips, KindChips, Sheet, TxRow, useToast, type Data } from './ui'
 
 export type AddMode = 'expense' | 'income' | 'move' | 'transfer'
-export interface AddOpts { mode?: AddMode; fromEnvelope?: string; owner?: 'me' | 'class' }
+export interface AddOpts { mode?: AddMode; fromEnvelope?: string; toEnvelope?: string; owner?: 'me' | 'class'; eventId?: string; merchant?: string }
 
 interface SheetsApi {
   openAdd: (o?: AddOpts) => void
@@ -53,16 +53,16 @@ function AddForm({ data, opts, done }: { data: Data; opts: AddOpts; done: (distr
   const [amount, setAmount] = useState(0)
   const [owner, setOwner] = useState<'me' | 'class'>(opts.owner ?? 'me')
   const [envelopeId, setEnvelopeId] = useState<string | undefined>(opts.fromEnvelope)
-  const [toEnvelopeId, setToEnvelopeId] = useState<string>()
+  const [toEnvelopeId, setToEnvelopeId] = useState<string | undefined>(opts.toEnvelope)
   const [classKind, setClassKind] = useState<ClassKind>('activities')
   const [accountId, setAccountId] = useState('kaspi')
   const [toAccountId, setToAccountId] = useState('kaspi')
   const [incomeKind, setIncomeKind] = useState<IncomeKind>('stipend')
-  const [merchant, setMerchant] = useState('')
+  const [merchant, setMerchant] = useState(opts.merchant ?? '')
   const [family, setFamily] = useState(false)
   const [borrowed, setBorrowed] = useState(true)
 
-  const mine = data.envs.filter((e) => e.owner === 'me')
+  const mine = data.envs.filter((e) => e.owner === 'me' && !e.goal)
   const cls = data.envs.filter((e) => e.owner === 'class')
 
   useEffect(() => { if (mode === 'income') setAccountId('bcc'); if (mode === 'transfer') { setAccountId('bcc'); setToAccountId('kaspi') } }, [mode])
@@ -87,7 +87,7 @@ function AddForm({ data, opts, done }: { data: Data; opts: AddOpts; done: (distr
     const base = { id: uid(), date: new Date().toISOString(), amount, status: 'done' as const, source: 'manual' as const }
     if (mode === 'expense') {
       const t: Tx = { ...base, type: 'expense', accountId, merchant: merchant.trim() || undefined }
-      if (owner === 'class') { t.envelopeId = 'class-spend'; t.classKind = classKind }
+      if (owner === 'class') { t.envelopeId = 'class-spend'; t.classKind = classKind; t.eventId = opts.eventId }
       else { t.envelopeId = envelopeId; t.family = family || undefined }
       await db.txs.add(t)
       await learnRule(t.merchant, owner, owner === 'me' ? envelopeId : undefined, owner === 'class' ? classKind : undefined)

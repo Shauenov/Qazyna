@@ -23,6 +23,10 @@ export interface Envelope {
   /** counts toward "safe to spend today" */
   daily: boolean
   order: number
+  /** savings goal: shown in Plan, not on Home */
+  goal?: boolean
+  target?: number
+  deadline?: string
 }
 
 export type TxType = 'expense' | 'income' | 'transfer' | 'move' | 'opening' | 'adjust'
@@ -58,6 +62,51 @@ export interface Tx {
   note?: string
   /** raw notification text, for re-parsing */
   raw?: string
+  /** class event this payment or contribution belongs to */
+  eventId?: string
+  subId?: string
+}
+
+export interface Wish {
+  id: string
+  name: string
+  price: number
+  envelopeId: string
+  createdAt: string
+  status: 'cooling' | 'bought' | 'dropped'
+  decidedAt?: string
+}
+
+export interface Debt {
+  id: string
+  person: string
+  amount: number
+  /** 'theyOwe' = someone owes me, 'iOwe' = I owe someone */
+  direction: 'theyOwe' | 'iOwe'
+  date: string
+  note?: string
+  settledAt?: string
+}
+
+export interface Sub {
+  id: string
+  name: string
+  amount: number
+  envelopeId: string
+  /** day of month it charges */
+  day: number
+  active: boolean
+}
+
+export interface ClassEvent {
+  id: string
+  name: string
+  emoji: string
+  date: string
+  total: number
+  /** how much the class fund covers; the rest comes from students */
+  fromFund: number
+  status: 'planned' | 'done'
 }
 
 export interface Rule {
@@ -80,6 +129,10 @@ export const db = new Dexie('qazyna') as Dexie & {
   txs: EntityTable<Tx, 'id'>
   rules: EntityTable<Rule, 'key'>
   settings: EntityTable<Setting, 'key'>
+  wishes: EntityTable<Wish, 'id'>
+  debts: EntityTable<Debt, 'id'>
+  subs: EntityTable<Sub, 'id'>
+  events: EntityTable<ClassEvent, 'id'>
 }
 
 db.version(1).stores({
@@ -89,6 +142,16 @@ db.version(1).stores({
   rules: 'key',
   settings: 'key',
 })
+
+db.version(2).stores({
+  txs: 'id, date, type, status, envelopeId, accountId, eventId',
+  wishes: 'id, status',
+  debts: 'id',
+  subs: 'id',
+  events: 'id, date',
+})
+
+export const ALL_TABLES = () => [db.accounts, db.envelopes, db.txs, db.rules, db.settings, db.wishes, db.debts, db.subs, db.events]
 
 export const uid = () => crypto.randomUUID()
 
