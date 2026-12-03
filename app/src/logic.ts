@@ -29,6 +29,7 @@ export function envelopeBalances(txs: Tx[]): Map<string, number> {
     switch (t.type) {
       case 'opening':
       case 'adjust':
+      case 'assign':
         if (t.envelopeId) add(t.envelopeId, t.amount)
         break
       case 'income':
@@ -109,6 +110,17 @@ export function spentInPeriod(txs: Tx[], envelopeId: string, from: Date, to = ne
     .reduce((s, t) => s + t.amount, 0)
 }
 
+/**
+ * Money in your accounts that no envelope holds yet.
+ * Unsorted Inbox items have left the account but not an envelope — they don't count as unassigned.
+ */
+export function unassignedOf(accounts: Account[], txs: Tx[], acc = accountBalances(accounts, txs), bal = envelopeBalances(txs)) {
+  const pending = txs.filter((t) => t.status === 'inbox' && !t.passthrough).reduce((s, t) => s + (t.type === 'expense' ? t.amount : t.type === 'income' ? -t.amount : 0), 0)
+  const totalAcc = [...acc.values()].reduce((s, v) => s + v, 0) + pending
+  const totalEnv = [...bal.values()].reduce((s, v) => s + v, 0)
+  return totalAcc - totalEnv
+}
+
 /* ---------- advice (rule based) ---------- */
 
 export interface Advice {
@@ -165,12 +177,8 @@ export function advise(envs: Envelope[], accounts: Account[], txs: Tx[], p: Peri
     if (from && to) out.push({ id: `owe-${t.id}`, tone: 'info', title: `${to.name} owes ${from.name} ${fmt(t.amount)}`, body: `Borrowed on ${fmtDate(t.date)}. Pay it back at the next Distribute.` })
   }
 
-  // unsorted Inbox items have left the account but not an envelope yet — don't count them as a mismatch
-  const pending = txs.filter((t) => t.status === 'inbox').reduce((s, t) => s + (t.type === 'expense' ? t.amount : t.type === 'income' ? -t.amount : 0), 0)
-  const totalAcc = [...acc.values()].reduce((s, v) => s + v, 0) + pending
-  const totalEnv = [...bal.values()].reduce((s, v) => s + v, 0)
-  const unassigned = totalAcc - totalEnv
-  if (Math.abs(unassigned) >= 500) out.push({ id: 'unassigned', tone: unassigned > 0 ? 'info' : 'warn', title: unassigned > 0 ? `${fmt(unassigned)} isn't in any envelope` : `Envelopes hold ${fmt(-unassigned)} more than your accounts`, body: unassigned > 0 ? 'Give it a job: Buffer, Emergency Fund or a goal.' : 'Something was spent but not recorded, or a balance is off. Check your accounts in More.', action: { label: 'Check accounts', href: '#/more' } })
+  const unassigned = unassignedOf(accounts, txs, acc, bal)
+  if (unassigned <= -500) out.push({ id: 'unassigned', tone: 'warn', title: `Envelopes hold ${fmt(-unassigned)} more than your accounts`, body: 'Something was spent but not recorded, or a balance is off. Check your accounts in Settings.', action: { label: 'Check accounts', href: '#/more' } })
 
   // class pace
   const spendEnv = byId.get('class-spend')

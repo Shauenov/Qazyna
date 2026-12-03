@@ -52,7 +52,8 @@ export interface Envelope {
   archived?: boolean
 }
 
-export type TxType = 'expense' | 'income' | 'transfer' | 'move' | 'opening' | 'adjust'
+/** assign: money already in an account given to an envelope (negative = handed back to unassigned) */
+export type TxType = 'expense' | 'income' | 'transfer' | 'move' | 'opening' | 'adjust' | 'assign'
 export type ClassKind = 'activities' | 'items' | 'food' | 'other'
 export type IncomeKind = 'stipend' | 'class' | 'buffer' | 'refund' | 'debt'
 

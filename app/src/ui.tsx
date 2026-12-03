@@ -61,13 +61,18 @@ export function ToastHost({ children }: { children: ReactNode }) {
 export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title?: string; children: ReactNode }) {
   // drag to close only from the grab bar, so lists inside the sheet can scroll and be reordered
   const controls = useDragControls()
+  // every opening is a fresh sheet: reopening while the last one is still sliding out must not reuse its form state
+  const [opens, setOpens] = useState(0)
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) { setWasOpen(open); if (open) setOpens(opens + 1) }
   // portal to <body>: a parent with transform or backdrop-filter would otherwise trap the fixed sheet inside it
   return createPortal(
     <AnimatePresence>
       {open && (
         <>
-          <motion.div className="scrim" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
+          <motion.div key={`scrim${opens}`} className="scrim" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
           <motion.div
+            key={`sheet${opens}`}
             className="sheet"
             role="dialog"
             aria-modal="true"
@@ -148,6 +153,10 @@ export function TxRow({ tx, envs, accounts, onClick }: { tx: Tx; envs: Envelope[
     emoji = '↔️'; sign = ''; title = `${env?.name ?? '?'} → ${to?.name ?? '?'}`; sub = tx.borrowed ? (tx.repaidById ? 'Borrowed, repaid' : 'Borrowed') : 'Moved'
   } else if (tx.type === 'transfer') {
     emoji = '🔁'; sign = ''; title = `${acc?.name ?? '?'} → ${toAcc?.name ?? '?'}`; sub = 'Transfer between accounts'
+  } else if (tx.type === 'assign') {
+    emoji = tx.amount < 0 ? '↩️' : '📥'; sign = tx.amount < 0 ? '−' : '+'
+    title = tx.amount < 0 ? `Back from ${env?.name ?? '?'}` : `Assigned to ${env?.name ?? '?'}`
+    sub = tx.amount < 0 ? 'Returned to unassigned money' : 'From unassigned money'
   } else if (tx.type === 'opening' || tx.type === 'adjust') {
     emoji = '⚖️'; sign = tx.amount < 0 ? '−' : '+'; title = tx.type === 'opening' ? `Starting balance` : 'Balance correction'; sub = env?.name ?? acc?.name ?? ''
   } else if (tx.classKind) {

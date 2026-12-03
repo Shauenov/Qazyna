@@ -39,6 +39,7 @@ export default function More({ data }: { data: Data }) {
       <section className="section card">
         <h2>Envelopes</h2>
         <p className="muted" style={{ fontSize: 14, margin: '6px 0 10px' }}>Tap to edit name, icon, colour and plan (fixed ₸ or % of income). Drag the handle to change the order on Home.</p>
+        <a className="btn wide" href="#/assign" style={{ marginBottom: 12 }}>Assign money to envelopes</a>
         <EnvelopeEditor data={data} />
       </section>
 

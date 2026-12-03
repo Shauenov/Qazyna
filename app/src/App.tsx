@@ -8,6 +8,7 @@ import Inbox from './screens/Inbox'
 import More from './screens/More'
 import Plan from './screens/Plan'
 import Wrapped from './screens/Wrapped'
+import Assign from './screens/Assign'
 import { BADGES, earnedBadges } from './stats'
 import Onboarding from './screens/Onboarding'
 import { SheetsHost, useSheets } from './sheets'
@@ -17,8 +18,8 @@ import { IconClass, IconHome, IconInbox, IconPlan, IconPlus, ToastHost, useData,
 // one notification URL must create one transaction, even if effects re-run
 const handledIntakes = new Set<string>()
 
-type Route = 'home' | 'inbox' | 'class' | 'plan' | 'more' | 'wrapped'
-const routeOf = (h: string): Route => (['inbox', 'class', 'plan', 'more', 'wrapped'].find((r) => h.startsWith(`#/${r}`)) as Route) ?? 'home'
+type Route = 'home' | 'inbox' | 'class' | 'plan' | 'more' | 'wrapped' | 'assign'
+const routeOf = (h: string): Route => (['inbox', 'class', 'plan', 'more', 'wrapped', 'assign'].find((r) => h.startsWith(`#/${r}`)) as Route) ?? 'home'
 
 export default function App() {
   const [ready, setReady] = useState(false)
@@ -59,7 +60,7 @@ function Shell({ data }: { data: Data }) {
   }, [hash, openAdd, toast])
 
   const inbox = data.txs.filter((t) => t.status === 'inbox').length
-  const Screen = { home: Home, inbox: Inbox, class: ClassFund, plan: Plan, more: More, wrapped: Home }[route]
+  const Screen = { home: Home, inbox: Inbox, class: ClassFund, plan: Plan, more: More, wrapped: Home, assign: Assign }[route]
 
   // badges: unlock once, celebrate with a toast
   const earned = earnedBadges(data)
