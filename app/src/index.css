@@ -318,3 +318,8 @@ code.url { display: block; font-size: 12px; word-break: break-all; background: v
 .idea-emoji { font-size: 22px; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--ink-3); flex: none; }
 .paid { margin-top: 10px; }
 .paid summary { cursor: pointer; font-weight: 700; font-size: 14px; color: var(--mist); }
+.due-card { border-color: var(--good); }
+.tag { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 8px; background: rgba(63,208,180,.2); color: #8FF0DC; font-style: normal; font-size: 11px; font-weight: 800; vertical-align: middle; }
+.env-name .tag { justify-self: start; }
+.env-name:has(.tag) { grid-template-columns: auto 1fr; align-items: center; }
+.env-name:has(.tag) small { grid-column: 1 / -1; }

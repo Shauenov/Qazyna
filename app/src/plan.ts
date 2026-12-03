@@ -3,7 +3,6 @@ import { fmt, fmtDate, normMerchant, type Advice } from './logic'
 import type { Data } from './ui'
 
 const DAY = 86_400_000
-export const COOLING_HOURS = 48
 
 const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`
 
@@ -82,10 +81,11 @@ export const todayKey = () => dayKey(new Date())
 
 /* ---------- weekly check-in ---------- */
 
-export function checkinDue(last?: string, now = new Date()) {
-  const dow = now.getDay() // 0 = Sunday
+/** Due on the chosen weekday and the day after, unless done in the last 4 days. */
+export function checkinDue(last: string | undefined, day: number, now = new Date()) {
+  const dow = now.getDay()
   const since = last ? (now.getTime() - new Date(last).getTime()) / DAY : Infinity
-  return (dow === 0 || dow === 1) && since > 4
+  return (dow === day || dow === (day + 1) % 7) && since > 4
 }
 
 export function weekSummary(data: Data, now = new Date()) {
@@ -107,15 +107,15 @@ export function planAdvice(data: Data, balances: Map<string, number>, now = new 
   for (const s of data.subs.filter((x) => x.active)) {
     const d = nextCharge(s, now)
     const n = daysUntil(d, now)
-    if (n < 0 || n > 3) continue
+    if (n < 0 || n > data.prefs.subWarnDays) continue
     const env = data.envs.find((e) => e.id === s.envelopeId)
     const bal = balances.get(s.envelopeId) ?? 0
     const short = bal < s.amount
     out.push({ id: `sub-${s.id}`, tone: short ? 'warn' : 'info', title: `${s.name} charges ${n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`}`, body: `${fmt(s.amount)} from ${env?.name ?? 'an envelope'}${short ? `, which has only ${fmt(bal)}. Top it up first.` : '.'}`, action: { label: 'Subscriptions', href: '#/plan' } })
   }
-  const ready = data.wishes.filter((w) => w.status === 'cooling' && now.getTime() - new Date(w.createdAt).getTime() >= COOLING_HOURS * 3_600_000)
-  if (ready.length) out.push({ id: 'wish', tone: 'info', title: ready.length === 1 ? `Still want ${ready[0].name}?` : `${ready.length} wishes finished cooling off`, body: 'The 48 hours are up. Decide with a clear head: buy it or let it go.', action: { label: 'Open wishlist', href: '#/plan' } })
-  const oldDebts = data.debts.filter((d) => !d.settledAt && d.direction === 'theyOwe' && now.getTime() - new Date(d.date).getTime() > 14 * DAY)
+  const ready = data.wishes.filter((w) => w.status === 'cooling' && now.getTime() - new Date(w.createdAt).getTime() >= data.prefs.coolingHours * 3_600_000)
+  if (ready.length) out.push({ id: 'wish', tone: 'info', title: ready.length === 1 ? `Still want ${ready[0].name}?` : `${ready.length} wishes finished cooling off`, body: `The ${data.prefs.coolingHours} hours are up. Decide with a clear head: buy it or let it go.`, action: { label: 'Open wishlist', href: '#/plan' } })
+  const oldDebts = data.debts.filter((d) => !d.settledAt && d.direction === 'theyOwe' && now.getTime() - new Date(d.date).getTime() > data.prefs.debtRemindDays * DAY)
   for (const d of oldDebts.slice(0, 2)) out.push({ id: `debt-${d.id}`, tone: 'info', title: `${d.person} owes you ${fmt(d.amount)}`, body: `Since ${fmtDate(d.date)}. A friendly reminder usually does it.`, action: { label: 'Debts', href: '#/plan' } })
   for (const s of data.students.filter((x) => x.birthday)) {
     const [m, d] = s.birthday!.split('-').map(Number)

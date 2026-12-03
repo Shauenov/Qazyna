@@ -1,7 +1,8 @@
 import { Reorder, useDragControls } from 'framer-motion'
 import { useEffect, useState, type CSSProperties } from 'react'
 import { db, uid, type Envelope } from './db'
-import { envelopeBalances, fmt } from './logic'
+import { percentTotal } from './budget'
+import { envelopeBalances, fmt, planLabel, planOf } from './logic'
 import { Sheet, useToast, type Data } from './ui'
 
 /** Envelopes the code relies on by id: they can be edited but not removed. */
@@ -16,7 +17,8 @@ export function EnvelopeEditor({ data }: { data: Data }) {
   const [items, setItems] = useState(mine)
   const [edit, setEdit] = useState<Envelope | 'new' | null>(null)
   const bal = envelopeBalances(data.txs)
-  const key = mine.map((e) => `${e.id}:${e.order}:${e.name}:${e.emoji}:${e.color}:${e.plan}`).join('|')
+  const pct = percentTotal(mine)
+  const key = mine.map((e) => `${e.id}:${e.order}:${e.name}:${e.emoji}:${e.color}:${e.plan}:${e.planType}:${e.daily}`).join('|')
   useEffect(() => setItems(mine), [key]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function saveOrder() {
@@ -28,17 +30,20 @@ export function EnvelopeEditor({ data }: { data: Data }) {
   return (
     <>
       <Reorder.Group axis="y" values={items} onReorder={setItems} className="env-list">
-        {items.map((e) => <EnvRow key={e.id} env={e} balance={bal.get(e.id) ?? 0} onEdit={() => setEdit(e)} onDrop={saveOrder} />)}
+        {items.map((e) => <EnvRow key={e.id} env={e} planText={e.planType === 'percent' ? `${e.plan}% ≈ ${fmt(planOf(e, data))}` : `${fmt(e.plan)} per period`} balance={bal.get(e.id) ?? 0} onEdit={() => setEdit(e)} onDrop={saveOrder} />)}
       </Reorder.Group>
       <div className="between" style={{ marginTop: 8 }}>
         <button className="btn ghost small" onClick={() => setEdit('new')}>+ New envelope</button>
-        <span className="muted" style={{ fontSize: 13 }}>Plan total <span className="num">{fmt(items.reduce((s, e) => s + e.plan, 0))}</span></span>
+        <span className="muted" style={{ fontSize: 13, textAlign: 'right' }}>
+          Fixed <span className="num">{fmt(items.filter((e) => (e.planType ?? 'fixed') === 'fixed').reduce((t, e) => t + e.plan, 0))}</span>
+          {pct > 0 && <> · <span className="num" style={{ color: pct > 100 ? 'var(--warn)' : undefined }}>{pct}%</span> of the rest</>}
+        </span>
       </div>
       <h3 style={{ margin: '18px 0 6px' }}>Class</h3>
       {data.envs.filter((e) => e.owner === 'class').map((e) => (
         <button key={e.id} className="env-row static" onClick={() => setEdit(e)} style={{ '--c': e.color } as CSSProperties}>
           <span className="env-dot" aria-hidden>{e.emoji}</span>
-          <span className="env-name">{e.name}<small>{e.plan}% of class income</small></span>
+          <span className="env-name">{e.name}<small>{planLabel(e)} of class income</small></span>
           <span className="num muted" style={{ fontSize: 14 }}>{fmt(bal.get(e.id) ?? 0)}</span>
         </button>
       ))}
@@ -49,7 +54,7 @@ export function EnvelopeEditor({ data }: { data: Data }) {
   )
 }
 
-function EnvRow({ env, balance, onEdit, onDrop }: { env: Envelope; balance: number; onEdit: () => void; onDrop: () => void }) {
+function EnvRow({ env, planText, balance, onEdit, onDrop }: { env: Envelope; planText: string; balance: number; onEdit: () => void; onDrop: () => void }) {
   const controls = useDragControls()
   return (
     <Reorder.Item
@@ -64,7 +69,7 @@ function EnvRow({ env, balance, onEdit, onDrop }: { env: Envelope; balance: numb
     >
       <button className="env-main" onClick={onEdit}>
         <span className="env-dot" aria-hidden>{env.emoji}</span>
-        <span className="env-name">{env.name}<small>{fmt(env.plan)} per payday{env.daily ? ' · daily' : ''}</small></span>
+        <span className="env-name">{env.name}<small>{env.id === 'buffer' && !env.plan ? 'gets whatever is left' : planText}{env.daily ? ' · daily' : ''}</small></span>
         <span className={`num${balance < 0 ? ' neg' : ''}`} style={{ fontSize: 14 }}>{fmt(balance)}</span>
       </button>
       <span className="drag-handle" onPointerDown={(e) => controls.start(e)} aria-label={`Drag to reorder ${env.name}`} role="button" tabIndex={0}>
@@ -80,6 +85,7 @@ function EnvForm({ data, env, balance, done }: { data: Data; env?: Envelope; bal
   const [emoji, setEmoji] = useState(env?.emoji ?? EMOJI[6])
   const [color, setColor] = useState(env?.color ?? COLORS[7])
   const [plan, setPlan] = useState(String(env?.plan ?? ''))
+  const [planType, setPlanType] = useState<'fixed' | 'percent'>(env?.planType ?? 'fixed')
   const [daily, setDaily] = useState(env?.daily ?? false)
   const [ask, setAsk] = useState(env?.leftover === 'ask')
   const [confirm, setConfirm] = useState(false)
@@ -87,7 +93,8 @@ function EnvForm({ data, env, balance, done }: { data: Data; env?: Envelope; bal
   const used = env ? data.txs.some((t) => t.envelopeId === env.id || t.toEnvelopeId === env.id || t.allocations?.some((a) => a.envelopeId === env.id)) : false
 
   async function save() {
-    const patch = { name: name.trim(), emoji: emoji.trim() || '•', color, plan: Number(plan.replace(/\D/g, '')) || 0, daily, leftover: ask ? 'ask' as const : 'keep' as const }
+    const value = Number(plan.replace(/\D/g, '')) || 0
+    const patch = { name: name.trim(), emoji: emoji.trim() || '•', color, plan: planType === 'percent' && !isClass ? Math.min(100, value) : value, planType: isClass ? undefined : planType, daily, leftover: ask ? 'ask' as const : 'keep' as const }
     if (env) await db.envelopes.update(env.id, patch)
     else {
       const order = data.envs.filter((e) => e.owner === 'me' && !e.goal).length
@@ -118,7 +125,19 @@ function EnvForm({ data, env, balance, done }: { data: Data; env?: Envelope; bal
       <div className="field"><span>Colour</span>
         <div className="swatches">{COLORS.map((c) => <button key={c} aria-pressed={color === c} style={{ background: c }} onClick={() => setColor(c)} aria-label={`Colour ${c}`} />)}</div>
       </div>
-      <label className="field"><span>{isClass ? 'Share of class income, %' : 'Plan per payday'}</span><input className="input num" inputMode="numeric" value={plan} onChange={(e) => setPlan(e.target.value)} placeholder="0" /></label>
+      {!isClass && (
+        <div className="field"><span>How it's planned</span>
+          <div className="seg">
+            <button aria-pressed={planType === 'fixed'} onClick={() => setPlanType('fixed')}>Fixed ₸</button>
+            <button aria-pressed={planType === 'percent'} onClick={() => { setPlanType('percent'); if ((Number(plan.replace(/\D/g, '')) || 0) > 100) setPlan('') }}>% of income</button>
+          </div>
+        </div>
+      )}
+      <label className="field">
+        <span>{isClass ? 'Share of class income, %' : planType === 'percent' ? 'Percent of each income (after fixed amounts)' : 'Amount per period'}</span>
+        <input className="input num" inputMode="numeric" value={plan} onChange={(e) => setPlan(e.target.value)} placeholder="0" />
+      </label>
+      {!isClass && planType === 'fixed' && <p className="dim" style={{ fontSize: 13, margin: '-4px 0 0' }}>Filled first. If income comes in parts, later parts top it up until it's reached.</p>}
       {!isClass && (
         <>
           <label className="toggle"><span>Counts toward “Safe to spend today”</span><input type="checkbox" checked={daily} onChange={(e) => setDaily(e.target.checked)} /></label>

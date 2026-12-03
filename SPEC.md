@@ -20,8 +20,9 @@ An expense = account debit + envelope debit.
 | 🚀 Growth (AI subs etc.) | fixed amount | accumulates |
 | 🧩 Buffer | the rest | accumulates |
 
-- Fixed amounts, not percentages.
-- **Budget period = payday to payday** (main income lands late in the month). Period starts when stipend income is recorded.
+- **Nothing is hard-coded.** Income sources (name, usual amount, day, account, mine/class, one marked *main*), accounts, envelopes and rules (wishlist cooling-off, check-in day, subscription warning, debt reminder, where leftovers go) are all edited in Settings.
+- **Plan per envelope: fixed ₸ or % of income.** Fixed amounts are filled first (topped up across several incomes in one period); percents split what is left of each income; the remainder goes to Buffer. Logic and tests: `app/src/budget.ts`, `npm test`.
+- **Budget period = main payday to the next one.** Distributing the main income starts a new period; other incomes top up the current one. Without a main income: calendar month.
 - **Distribute** button splits income into envelopes by plan.
 - Moving between envelopes allowed; optional **Borrowed** flag → app remembers debt and suggests repaying next period.
 - Expense type **Family** (money sent to family) tracked separately.

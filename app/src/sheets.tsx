@@ -1,10 +1,11 @@
 import { createContext, useContext, useEffect, useMemo, useState, type CSSProperties } from 'react'
-import { db, uid, setSetting, type ClassKind, type Tx, type Envelope, type IncomeKind } from './db'
-import { envelopeBalances, fmt, learnRule, period, spentInPeriod, suggestFor } from './logic'
+import { db, uid, setSetting, type ClassKind, type Tx, type Envelope } from './db'
+import { allocate } from './budget'
+import { envelopeBalances, fmt, learnRule, mainIncome, periodOf, planLabel, planOf, spentInPeriod, suggestFor } from './logic'
 import { AccountSeg, AmountPad, EnvelopeChips, KindChips, Sheet, TxRow, useToast, type Data } from './ui'
 
 export type AddMode = 'expense' | 'income' | 'move' | 'transfer'
-export interface AddOpts { mode?: AddMode; fromEnvelope?: string; toEnvelope?: string; owner?: 'me' | 'class'; eventId?: string; merchant?: string; amount?: number }
+export interface AddOpts { mode?: AddMode; fromEnvelope?: string; toEnvelope?: string; owner?: 'me' | 'class'; eventId?: string; merchant?: string; amount?: number; sourceId?: string }
 
 interface SheetsApi {
   openAdd: (o?: AddOpts) => void
@@ -57,7 +58,9 @@ function AddForm({ data, opts, done }: { data: Data; opts: AddOpts; done: (distr
   const [classKind, setClassKind] = useState<ClassKind>('activities')
   const [accountId, setAccountId] = useState('kaspi')
   const [toAccountId, setToAccountId] = useState('kaspi')
-  const [incomeKind, setIncomeKind] = useState<IncomeKind>('stipend')
+  // income: one of the user's income sources, or 'other'
+  const [sourceId, setSourceId] = useState<string>(opts.sourceId ?? mainIncome(data)?.id ?? 'other')
+  const source = data.incomes.find((x) => x.id === sourceId)
   const [merchant, setMerchant] = useState(opts.merchant ?? '')
   const [family, setFamily] = useState(false)
   const [borrowed, setBorrowed] = useState(true)
@@ -65,7 +68,10 @@ function AddForm({ data, opts, done }: { data: Data; opts: AddOpts; done: (distr
   const mine = data.envs.filter((e) => e.owner === 'me' && !e.goal)
   const cls = data.envs.filter((e) => e.owner === 'class')
 
-  useEffect(() => { if (mode === 'income') setAccountId('bcc'); if (mode === 'transfer') { setAccountId('bcc'); setToAccountId('kaspi') } }, [mode])
+  useEffect(() => {
+    if (mode === 'income') { setAccountId(source?.accountId ?? 'bcc'); if (source?.amount && !amount) setAmount(source.amount) }
+    if (mode === 'transfer') { setAccountId('bcc'); setToAccountId('kaspi') }
+  }, [mode, sourceId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // suggest envelope from learned merchant rules
   useEffect(() => {
@@ -105,17 +111,17 @@ function AddForm({ data, opts, done }: { data: Data; opts: AddOpts; done: (distr
       return done()
     }
     // income
-    if (incomeKind === 'class') {
+    if (source?.target === 'class') {
       const allocations = splitClass(amount, cls)
-      await db.txs.add({ ...base, type: 'income', incomeKind, accountId, allocations, merchant: merchant.trim() || 'Class fund' })
-      toast('Class fund split 50/50')
+      await db.txs.add({ ...base, type: 'income', incomeKind: 'class', sourceId, accountId, allocations, merchant: merchant.trim() || source.name })
+      toast(`Split into ${cls.map((e) => e.name).join(' and ')}`)
       return done()
     }
-    if (incomeKind === 'stipend') {
-      await db.txs.add({ ...base, status: 'inbox', type: 'income', incomeKind, accountId, merchant: merchant.trim() || 'Stipend' })
+    if (source) {
+      await db.txs.add({ ...base, status: 'inbox', type: 'income', incomeKind: 'stipend', sourceId, accountId, merchant: merchant.trim() || source.name })
       return done(base.id)
     }
-    await db.txs.add({ ...base, type: 'income', incomeKind, accountId, allocations: [{ envelopeId: envelopeId ?? 'buffer', amount }], merchant: merchant.trim() || undefined })
+    await db.txs.add({ ...base, type: 'income', incomeKind: 'buffer', accountId, allocations: [{ envelopeId: envelopeId ?? 'buffer', amount }], merchant: merchant.trim() || undefined })
     toast(`Added to ${data.envs.find((e) => e.id === (envelopeId ?? 'buffer'))?.name}`)
     done()
   }
@@ -148,14 +154,15 @@ function AddForm({ data, opts, done }: { data: Data; opts: AddOpts; done: (distr
 
       {mode === 'income' && (
         <>
-          <div className="seg">
-            {([['stipend', 'Payday'],['class', 'Class fund'], ['buffer', 'Other']] as [IncomeKind, string][]).map(([k, l]) => (
-              <button key={k} aria-pressed={incomeKind === k} onClick={() => setIncomeKind(k)}>{l}</button>
+          <div className="chips">
+            {data.incomes.map((x) => (
+              <button key={x.id} className="chip" aria-pressed={sourceId === x.id} onClick={() => setSourceId(x.id)}><span aria-hidden>{x.emoji}</span>{x.name}</button>
             ))}
+            <button className="chip" aria-pressed={sourceId === 'other'} onClick={() => setSourceId('other')}><span aria-hidden>➕</span>Other</button>
           </div>
-          {incomeKind === 'stipend' && <p className="muted" style={{ margin: 0, fontSize: 14 }}>Stipend or the monthly 25 000. Next you'll split it into envelopes. The first one each month starts a new period.</p>}
-          {incomeKind === 'class' && <p className="muted" style={{ margin: 0, fontSize: 14 }}>Goes 50/50 into Class: Spend and Class: Reserve.</p>}
-          {incomeKind === 'buffer' && (
+          {source?.target === 'me' && <p className="muted" style={{ margin: 0, fontSize: 14 }}>Next you'll split it into envelopes.{source.main ? ' This is your main income, so it starts a new period.' : ' It tops up the current period.'}</p>}
+          {source?.target === 'class' && <p className="muted" style={{ margin: 0, fontSize: 14 }}>Split between {cls.map((e) => `${e.name} (${e.plan}%)`).join(' and ')}.</p>}
+          {!source && (
             <>
               <input className="input" placeholder="From whom? (Mom, refund…)" value={merchant} onChange={(e) => setMerchant(e.target.value)} />
               <EnvelopeChips envs={mine} value={envelopeId ?? 'buffer'} onChange={setEnvelopeId} />
@@ -182,7 +189,7 @@ function AddForm({ data, opts, done }: { data: Data; opts: AddOpts; done: (distr
       )}
 
       <button className="btn wide" disabled={!valid} onClick={save}>
-        {mode === 'income' && incomeKind === 'stipend' ? 'Next: distribute' : { expense: 'Add expense', income: 'Add income', move: 'Move money', transfer: 'Record transfer' }[mode]}
+        {mode === 'income' && source?.target === 'me' ? 'Next: distribute' : { expense: 'Add expense', income: 'Add income', move: 'Move money', transfer: 'Record transfer' }[mode]}
       </button>
     </div>
   )
@@ -205,19 +212,15 @@ function DistributeForm({ data, txId, done }: { data: Data; txId: string; done: 
   const tx = data.txs.find((t) => t.id === txId)
   const mine = data.envs.filter((e) => e.owner === 'me')
   const bal = envelopeBalances(data.txs)
-  // stipend (53k) and the extra 25k arrive days apart: the second one tops up the same period
+  const source = data.allIncomes.find((x) => x.id === tx?.sourceId)
+  // the main income starts a new period; any other income tops up the current one
+  const isMain = source ? source.main : true
   const periodStart = data.settings.periodStart as string | undefined
-  const sameperiod = !!tx && !!periodStart && Math.abs(new Date(tx.date).getTime() - new Date(periodStart).getTime()) < 10 * 86_400_000
   const already = new Map<string, number>()
-  if (sameperiod) for (const t of data.txs) if (t.type === 'income' && t.status === 'done' && t.incomeKind === 'stipend' && t.date >= periodStart!) t.allocations?.forEach((a) => already.set(a.envelopeId, (already.get(a.envelopeId) ?? 0) + a.amount))
-  const [alloc, setAlloc] = useState<Record<string, number>>(() => {
-    let left = tx?.amount ?? 0
-    const r: Record<string, number> = {}
-    for (const e of mine.filter((x) => x.id !== 'buffer')) { const need = Math.max(0, e.plan - (already.get(e.id) ?? 0)); const a = Math.min(need, Math.max(left, 0)); r[e.id] = a; left -= a }
-    r.buffer = Math.max(left, 0)
-    return r
-  })
-  const sweepable = sameperiod ? [] : mine.filter((e) => e.leftover === 'ask' && (bal.get(e.id) ?? 0) > 0)
+  if (!isMain && periodStart) for (const t of data.txs) if (t.type === 'income' && t.status === 'done' && t.id !== txId && t.date >= periodStart) t.allocations?.forEach((a) => already.set(a.envelopeId, (already.get(a.envelopeId) ?? 0) + a.amount))
+  const [alloc, setAlloc] = useState<Record<string, number>>(() => allocate(tx?.amount ?? 0, mine, already))
+  const target = data.envs.find((e) => e.id === data.prefs.leftoverTo)
+  const sweepable = !isMain || !target ? [] : mine.filter((e) => e.leftover === 'ask' && e.id !== target.id && (bal.get(e.id) ?? 0) > 0)
   const [sweep, setSweep] = useState<Record<string, boolean>>(() => Object.fromEntries(sweepable.map((e) => [e.id, true])))
   const owed = data.txs.filter((t) => t.type === 'move' && t.borrowed && !t.repaidById && t.status === 'done')
   const [repay, setRepay] = useState<Record<string, boolean>>(() => Object.fromEntries(owed.map((t) => [t.id, true])))
@@ -230,7 +233,7 @@ function DistributeForm({ data, txId, done }: { data: Data; txId: string; done: 
     const now = new Date().toISOString()
     await db.transaction('rw', db.txs, db.settings, async () => {
       for (const e of sweepable) if (sweep[e.id]) {
-        await db.txs.add({ id: uid(), date: now, type: 'move', amount: bal.get(e.id)!, status: 'done', source: 'manual', envelopeId: e.id, toEnvelopeId: 'emergency', note: 'Leftover from last period' })
+        await db.txs.add({ id: uid(), date: now, type: 'move', amount: bal.get(e.id)!, status: 'done', source: 'manual', envelopeId: e.id, toEnvelopeId: target!.id, note: 'Leftover from last period' })
       }
       await db.txs.update(tx!.id, { status: 'done', allocations: Object.entries(alloc).filter(([, v]) => v > 0).map(([envelopeId, amount]) => ({ envelopeId, amount })) })
       for (const t of owed) if (repay[t.id]) {
@@ -238,18 +241,19 @@ function DistributeForm({ data, txId, done }: { data: Data; txId: string; done: 
         await db.txs.add({ id, date: now, type: 'move', amount: t.amount, status: 'done', source: 'manual', envelopeId: t.toEnvelopeId, toEnvelopeId: t.envelopeId, note: 'Paid back' })
         await db.txs.update(t.id, { repaidById: id })
       }
-      if (tx!.incomeKind === 'stipend' && !sameperiod) await setSetting('periodStart', tx!.date)
+      if (isMain) await setSetting('periodStart', tx!.date)
     })
-    toast(sameperiod ? 'Distributed' : 'Distributed. New period started')
+    toast(isMain ? 'Distributed. New period started' : 'Distributed')
     done()
   }
 
   return (
     <div className="stack">
-      <div className="between"><span className="muted">Income</span><span className="num">{fmt(tx.amount)}</span></div>
+      <div className="between"><span className="muted">{source ? `${source.emoji} ${source.name}` : 'Income'}</span><span className="num">{fmt(tx.amount)}</span></div>
+      {!isMain && <p className="dim" style={{ margin: 0, fontSize: 13 }}>Fixed amounts already filled this period are skipped; the rest goes by your percentages.</p>}
       {mine.map((e) => (
         <label key={e.id} className="between" style={{ '--c': e.color } as CSSProperties}>
-          <span className="row"><span aria-hidden>{e.emoji}</span><span>{e.name}</span>{e.id !== 'buffer' && <span className="dim" style={{ fontSize: 13 }}>plan {fmt(e.plan)}</span>}</span>
+          <span className="row"><span aria-hidden>{e.emoji}</span><span>{e.name}</span>{e.id !== 'buffer' && <span className="dim" style={{ fontSize: 13 }}>{planLabel(e)}</span>}</span>
           <input className="input num" inputMode="numeric" style={{ width: 120, textAlign: 'right', height: 42 }} value={alloc[e.id] || ''} placeholder="0"
             onChange={(ev) => setAlloc({ ...alloc, [e.id]: Number(ev.target.value.replace(/\D/g, '')) || 0 })} />
         </label>
@@ -264,7 +268,7 @@ function DistributeForm({ data, txId, done }: { data: Data; txId: string; done: 
         <div className="card">
           <h3>Left from last period</h3>
           {sweepable.map((e) => (
-            <label key={e.id} className="toggle"><span>{e.emoji} {e.name}: {fmt(bal.get(e.id)!)} → Emergency Fund</span><input type="checkbox" checked={!!sweep[e.id]} onChange={(ev) => setSweep({ ...sweep, [e.id]: ev.target.checked })} /></label>
+            <label key={e.id} className="toggle"><span>{e.emoji} {e.name}: {fmt(bal.get(e.id)!)} → {target?.name}</span><input type="checkbox" checked={!!sweep[e.id]} onChange={(ev) => setSweep({ ...sweep, [e.id]: ev.target.checked })} /></label>
           ))}
           <p className="dim" style={{ margin: 0, fontSize: 13 }}>Untick to keep it in the envelope.</p>
         </div>
@@ -287,10 +291,9 @@ function DistributeForm({ data, txId, done }: { data: Data; txId: string; done: 
 
 function EnvelopeView({ data, id, onMove, onTx }: { data: Data; id: string; onMove: () => void; onTx: (id: string) => void }) {
   const env = data.envs.find((e) => e.id === id)
-  const [plan, setPlan] = useState(env?.plan ?? 0)
   if (!env) return null
   const bal = envelopeBalances(data.txs).get(id) ?? 0
-  const p = period((data.settings.periodStart as string) ?? null)
+  const p = periodOf(data)
   const spent = spentInPeriod(data.txs, id, p.start)
   const hist = data.txs.filter((t) => t.envelopeId === id || t.toEnvelopeId === id || t.allocations?.some((a) => a.envelopeId === id)).slice(0, 30)
   return (
@@ -298,11 +301,7 @@ function EnvelopeView({ data, id, onMove, onTx }: { data: Data; id: string; onMo
       <div className="row"><span style={{ fontSize: 30 }} aria-hidden>{env.emoji}</span><h2 style={{ margin: 0 }}>{env.name}</h2></div>
       <div className="num" style={{ fontSize: 40, fontWeight: 700, color: bal < 0 ? 'var(--warn)' : env.color }}>{fmt(bal)}</div>
       <div className="between"><span className="muted">Spent this period</span><span className="num">{fmt(spent)}</span></div>
-      <label className="between">
-        <span className="muted">{env.owner === 'class' ? 'Share of class income, %' : 'Plan per payday'}</span>
-        <input className="input num" inputMode="numeric" style={{ width: 120, textAlign: 'right', height: 42 }} value={plan || ''} placeholder="0"
-          onChange={(e) => setPlan(Number(e.target.value.replace(/\D/g, '')) || 0)} onBlur={() => db.envelopes.update(id, { plan })} />
-      </label>
+      <div className="between"><span className="muted">Plan</span><span className="num">{planLabel(env)}{env.planType === 'percent' || env.owner === 'class' ? ` ≈ ${fmt(planOf(env, data))}` : ''}</span></div>
       <button className="btn ghost wide" onClick={onMove}>Move money from {env.name}</button>
       <div>
         <h3 style={{ marginBottom: 6 }}>History</h3>

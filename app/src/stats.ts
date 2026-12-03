@@ -1,4 +1,4 @@
-import { envelopeBalances, normMerchant, period, spentInPeriod } from './logic'
+import { envelopeBalances, normMerchant, periodOf, planOf, spentInPeriod } from './logic'
 import { goalForecast, streak } from './plan'
 import type { Tx } from './db'
 import type { Data } from './ui'
@@ -62,7 +62,7 @@ export interface Wrapped {
 }
 
 export function periodBounds(data: Data, which: 'current' | 'previous', now = new Date()) {
-  const p = period((data.settings.periodStart as string) ?? null, now)
+  const p = periodOf(data, now)
   if (which === 'current') return { from: p.start, to: now }
   const from = new Date(p.start); from.setMonth(from.getMonth() - 1)
   return { from, to: p.start }
@@ -81,7 +81,7 @@ export function wrapped(data: Data, from: Date, to: Date): Wrapped {
   const hasHistory = data.txs.some((t) => personal(t) && new Date(t.date) < from)
   const income = txs.filter((t) => t.type === 'income' && t.status === 'done').reduce((s, t) => s + (t.allocations ?? []).filter((a) => !a.envelopeId.startsWith('class-')).reduce((x, a) => x + a.amount, 0), 0)
   const byEnvelope = data.envs.filter((e) => e.owner === 'me' && !e.goal)
-    .map((e) => ({ name: e.name, emoji: e.emoji, color: e.color, spent: spentInPeriod(data.txs, e.id, from, to), plan: e.plan }))
+    .map((e) => ({ name: e.name, emoji: e.emoji, color: e.color, spent: spentInPeriod(data.txs, e.id, from, to), plan: planOf(e, data) }))
     .filter((e) => e.spent > 0).sort((a, b) => b.spent - a.spent)
   const biggest = [...mine].sort((a, b) => b.amount - a.amount)[0]
   const merchants = new Map<string, { name: string; visits: number; total: number }>()
@@ -137,7 +137,7 @@ export const BADGES: Badge[] = [
   { id: 'ontrack', emoji: '🏁', name: 'Made it to payday', hint: 'Finish a period with Food and Personal within plan', test: (d) => {
     const { from, to } = periodBounds(d, 'previous')
     if (!d.txs.some((t) => new Date(t.date) < from)) return false // need a full tracked period
-    return d.envs.filter((e) => e.daily).every((e) => spentInPeriod(d.txs, e.id, from, to) <= e.plan)
+    return d.envs.filter((e) => e.daily).every((e) => spentInPeriod(d.txs, e.id, from, to) <= planOf(e, d))
   } },
 ]
 

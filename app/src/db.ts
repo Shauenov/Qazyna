@@ -8,6 +8,25 @@ export interface Account {
   emoji: string
   opening: number
   order: number
+  archived?: boolean
+}
+
+/** Money you expect regularly: a stipend, an allowance, the class fund. */
+export interface IncomeSource {
+  id: string
+  name: string
+  emoji: string
+  /** expected amount; 0 = varies */
+  amount: number
+  /** day of month it usually arrives */
+  day: number
+  accountId: string
+  /** the main income starts a new budget period */
+  main: boolean
+  /** personal money is distributed into your envelopes; class money is split between class envelopes */
+  target: 'me' | 'class'
+  order: number
+  archived?: boolean
 }
 
 export interface Envelope {
@@ -16,8 +35,10 @@ export interface Envelope {
   emoji: string
   color: string
   owner: Owner
-  /** planned amount per period (personal) or share of class income in % (class) */
+  /** fixed amount per period, or a percent — see planType. Class envelopes: share of class income in % */
   plan: number
+  /** 'fixed' (default): this many ₸ each period. 'percent': this % of what's left after fixed amounts */
+  planType?: 'fixed' | 'percent'
   /** what happens to leftover at period end */
   leftover: 'keep' | 'ask'
   /** counts toward "safe to spend today" */
@@ -67,6 +88,8 @@ export interface Tx {
   /** class event this payment or contribution belongs to */
   eventId?: string
   subId?: string
+  /** which income source this money came from */
+  sourceId?: string
   /** money that only passed through (received, then sent on) — not budget, not stats */
   passthrough?: boolean
 }
@@ -157,6 +180,7 @@ export const db = new Dexie('qazyna') as Dexie & {
   events: EntityTable<ClassEvent, 'id'>
   students: EntityTable<Student, 'id'>
   ideas: EntityTable<ClassIdea, 'id'>
+  incomes: EntityTable<IncomeSource, 'id'>
 }
 
 db.version(1).stores({
@@ -180,7 +204,34 @@ db.version(3).stores({
   ideas: 'id',
 })
 
-export const ALL_TABLES = () => [db.accounts, db.envelopes, db.txs, db.rules, db.settings, db.wishes, db.debts, db.subs, db.events, db.students, db.ideas]
+export const DEFAULT_INCOMES: IncomeSource[] = [
+  { id: 'main', name: 'Stipend', emoji: '🎓', amount: 0, day: 22, accountId: 'bcc', main: true, target: 'me', order: 0 },
+  { id: 'class', name: 'Class fund', emoji: '🎳', amount: 0, day: 5, accountId: 'bcc', main: false, target: 'class', order: 1 },
+]
+
+db.version(4).stores({ incomes: 'id, order' }).upgrade(async (tx) => {
+  if ((await tx.table('incomes').count()) === 0) await tx.table('incomes').bulkPut(DEFAULT_INCOMES)
+})
+
+export const ALL_TABLES = () => [db.accounts, db.envelopes, db.txs, db.rules, db.settings, db.wishes, db.debts, db.subs, db.events, db.students, db.ideas, db.incomes]
+
+/* ---------- preferences: every rule of thumb can be changed in Settings ---------- */
+
+export interface Prefs {
+  /** wishlist cooling-off, hours */
+  coolingHours: number
+  /** weekly check-in day, 0 = Sunday */
+  checkinDay: number
+  /** warn this many days before a subscription charges */
+  subWarnDays: number
+  /** remind about money owed to you after this many days */
+  debtRemindDays: number
+  /** where leftovers go at payday */
+  leftoverTo: string
+}
+
+export const DEFAULT_PREFS: Prefs = { coolingHours: 48, checkinDay: 0, subWarnDays: 3, debtRemindDays: 14, leftoverTo: 'emergency' }
+export const prefsOf = (settings: Record<string, unknown>): Prefs => ({ ...DEFAULT_PREFS, ...((settings.prefs as Partial<Prefs>) ?? {}) })
 
 export const uid = () => crypto.randomUUID()
 
@@ -197,12 +248,12 @@ export const DEFAULT_ACCOUNTS: Account[] = [
 ]
 
 export const DEFAULT_ENVELOPES: Envelope[] = [
-  { id: 'emergency', name: 'Emergency Fund', emoji: '🛡️', color: '#3FD0B4', owner: 'me', plan: 25000, leftover: 'keep', daily: false, order: 0 },
-  { id: 'food', name: 'Food', emoji: '🍜', color: '#F5B53D', owner: 'me', plan: 15000, leftover: 'ask', daily: true, order: 1 },
-  { id: 'personal', name: 'Personal', emoji: '🛍️', color: '#FF6F91', owner: 'me', plan: 15000, leftover: 'ask', daily: true, order: 2 },
-  { id: 'gifts', name: 'Gifts', emoji: '🎁', color: '#B28DFF', owner: 'me', plan: 7000, leftover: 'keep', daily: false, order: 3 },
-  { id: 'growth', name: 'Growth', emoji: '🚀', color: '#4FA8FF', owner: 'me', plan: 10000, leftover: 'keep', daily: false, order: 4 },
-  { id: 'buffer', name: 'Buffer', emoji: '🧩', color: '#C9B79C', owner: 'me', plan: 6000, leftover: 'keep', daily: false, order: 5 },
+  { id: 'emergency', name: 'Emergency Fund', emoji: '🛡️', color: '#3FD0B4', owner: 'me', plan: 20, planType: 'percent', leftover: 'keep', daily: false, order: 0 },
+  { id: 'food', name: 'Food', emoji: '🍜', color: '#F5B53D', owner: 'me', plan: 30, planType: 'percent', leftover: 'ask', daily: true, order: 1 },
+  { id: 'personal', name: 'Personal', emoji: '🛍️', color: '#FF6F91', owner: 'me', plan: 20, planType: 'percent', leftover: 'ask', daily: true, order: 2 },
+  { id: 'gifts', name: 'Gifts', emoji: '🎁', color: '#B28DFF', owner: 'me', plan: 5, planType: 'percent', leftover: 'keep', daily: false, order: 3 },
+  { id: 'growth', name: 'Growth', emoji: '🚀', color: '#4FA8FF', owner: 'me', plan: 10, planType: 'percent', leftover: 'keep', daily: false, order: 4 },
+  { id: 'buffer', name: 'Buffer', emoji: '🧩', color: '#C9B79C', owner: 'me', plan: 0, planType: 'fixed', leftover: 'keep', daily: false, order: 5 },
   { id: 'class-spend', name: 'Class: Spend', emoji: '🎳', color: '#A6E36A', owner: 'class', plan: 50, leftover: 'keep', daily: false, order: 6 },
   { id: 'class-reserve', name: 'Class: Reserve', emoji: '🏺', color: '#5CC48A', owner: 'class', plan: 50, leftover: 'keep', daily: false, order: 7 },
 ]
@@ -215,6 +266,7 @@ export const CLASS_KINDS: { id: ClassKind; label: string; emoji: string }[] = [
 ]
 
 export async function seedIfEmpty() {
+  if ((await db.incomes.count()) === 0) await db.incomes.bulkPut(DEFAULT_INCOMES)
   if ((await db.envelopes.count()) === 0) {
     await db.transaction('rw', db.accounts, db.envelopes, async () => {
       await db.accounts.bulkPut(DEFAULT_ACCOUNTS)

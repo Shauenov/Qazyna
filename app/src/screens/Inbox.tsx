@@ -147,6 +147,7 @@ function SwipeCard({ tx, depth, onSwipe, accounts }: { tx: Tx; depth: number; on
 }
 
 function SortForm({ data, tx, side, done }: { data: Data; tx: Tx; side: 'me' | 'class' | 'in'; done: (msg?: string) => void }) {
+  const { openDistribute } = useSheets()
   const mine = data.envs.filter((e) => e.owner === 'me')
   const [envelopeId, setEnvelopeId] = useState<string>()
   const [classKind, setClassKind] = useState<ClassKind>()
@@ -173,7 +174,12 @@ function SortForm({ data, tx, side, done }: { data: Data; tx: Tx; side: 'me' | '
         <input className="input" value={merchant} onChange={(e) => setMerchant(e.target.value)} placeholder="From whom?" />
         <button className="btn ghost wide" onClick={() => finish({ allocations: [{ envelopeId: 'buffer', amount: tx.amount }], incomeKind: 'buffer' }, undefined, 'Added to Buffer')}>Income → Buffer</button>
         <button className="btn ghost wide" onClick={() => finish({ passthrough: true }, undefined, 'Marked as passed through')}>Not my budget — I'll pass it on</button>
-        <button className="btn ghost wide" onClick={() => finish({ allocations: splitClass(tx.amount, data.envs.filter((e) => e.owner === 'class')), incomeKind: 'class' }, undefined, 'Class fund split 50/50')}>Class fund (50/50)</button>
+        {data.incomes.filter((src) => src.target === 'me').map((src) => (
+          <button key={src.id} className="btn ghost wide" onClick={async () => { await db.txs.update(tx.id, { incomeKind: 'stipend', sourceId: src.id, merchant: merchant.trim() || tx.merchant }); done(); openDistribute(tx.id) }}>{src.emoji} It's my {src.name.toLowerCase()} → distribute</button>
+        ))}
+        {data.incomes.filter((src) => src.target === 'class').map((src) => (
+          <button key={src.id} className="btn ghost wide" onClick={() => finish({ allocations: splitClass(tx.amount, data.envs.filter((e) => e.owner === 'class')), incomeKind: 'class', sourceId: src.id }, undefined, `${src.name} split`)}>{src.emoji} {src.name} (split by shares)</button>
+        ))}
         {data.events.filter((e) => e.status === 'planned').map((ev) => (
           <button key={ev.id} className="btn ghost wide" onClick={() => finish({ allocations: [{ envelopeId: 'class-spend', amount: tx.amount }], incomeKind: 'class', eventId: ev.id }, undefined, `Linked to ${ev.name}`)}>{ev.emoji} Student paid for {ev.name}</button>
         ))}

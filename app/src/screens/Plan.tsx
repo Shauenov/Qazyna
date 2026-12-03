@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from 'react'
 import { db, uid, type Debt, type Envelope } from '../db'
-import { envelopeBalances, fmt, fmtDate } from '../logic'
-import { COOLING_HOURS, daysUntil, detectSubs, goalForecast, nextCharge } from '../plan'
+import { envelopeBalances, fmt, fmtDate, planOf } from '../logic'
+import { daysUntil, detectSubs, goalForecast, nextCharge } from '../plan'
 import { useSheets } from '../sheets'
 import { BADGES, dailySpend, earnedBadges, noSpendDays } from '../stats'
 import { EnvelopeChips, Sheet, useToast, type Data } from '../ui'
@@ -124,10 +124,10 @@ function Wishlist({ data, onNew }: { data: Data; onNew: () => void }) {
     <section className="section">
       <Head title="Wishlist" action="Add wish" onAction={onNew} />
       {saved > 0 && <p className="muted" style={{ margin: '-4px 0 10px', fontSize: 14 }}>Not buying on impulse has kept {fmt(saved)} in your pocket.</p>}
-      {open.length === 0 && <p className="empty-note">Want something? Add it here first. In 48 hours you'll know if you really need it.</p>}
+      {open.length === 0 && <p className="empty-note">Want something? Add it here first. In {data.prefs.coolingHours} hours you'll know if you really need it.</p>}
       <div className="stack">
         {open.map((w) => {
-          const hoursLeft = Math.ceil(COOLING_HOURS - (now - new Date(w.createdAt).getTime()) / 3_600_000)
+          const hoursLeft = Math.ceil(data.prefs.coolingHours - (now - new Date(w.createdAt).getTime()) / 3_600_000)
           const ready = hoursLeft <= 0
           const env = data.envs.find((e) => e.id === w.envelopeId)
           const afford = (bal.get(w.envelopeId) ?? 0) >= w.price
@@ -144,7 +144,7 @@ function Wishlist({ data, onNew }: { data: Data; onNew: () => void }) {
                 </div>
               ) : (
                 <div className="cooling" aria-label={`${hoursLeft} hours left`}>
-                  <i style={{ width: `${(1 - hoursLeft / COOLING_HOURS) * 100}%` }} />
+                  <i style={{ width: `${(1 - hoursLeft / data.prefs.coolingHours) * 100}%` }} />
                   <span>Cooling off · {hoursLeft} h left</span>
                 </div>
               )}
@@ -168,7 +168,7 @@ function WishForm({ data, done }: { data: Data; done: () => void }) {
       <div className="field"><span>Would come from</span><EnvelopeChips envs={data.envs.filter((e) => e.owner === 'me')} value={envelopeId} onChange={setEnvelopeId} /></div>
       <button className="btn wide" disabled={!name.trim() || !num(price)} onClick={async () => {
         await db.wishes.add({ id: uid(), name: name.trim(), price: num(price), envelopeId, createdAt: new Date().toISOString(), status: 'cooling' })
-        toast('Added. Check back in 48 hours'); done()
+        toast(`Added. Check back in ${data.prefs.coolingHours} hours`); done()
       }}>Start cooling off</button>
     </div>
   )
@@ -185,7 +185,7 @@ function Subscriptions({ data, onNew }: { data: Data; onNew: () => void }) {
     <section className="section">
       <Head title="Subscriptions" action="Add" onAction={onNew} />
       {active.length > 0 && <p className="muted" style={{ margin: '-4px 0 10px', fontSize: 14 }}>{fmt(monthly)} a month, {fmt(monthly * 12)} a year.</p>}
-      {active.length === 0 && found.length === 0 && <p className="empty-note">Add your AI tools and other monthly payments. You'll get a heads-up 3 days before each charge.</p>}
+      {active.length === 0 && found.length === 0 && <p className="empty-note">Add your AI tools and other monthly payments. You'll get a heads-up before each charge.</p>}
       <div className="card" hidden={!active.length}>
         {active.map(({ s, d }) => {
           const n = daysUntil(d)
@@ -292,7 +292,7 @@ function Calendar({ data }: { data: Data }) {
   const to = new Date(now.getFullYear(), now.getMonth() + 1, 1)
   const spend = dailySpend(data.txs, from, to)
   const ns = noSpendDays(data.txs, from, to)
-  const dailyPlan = data.envs.filter((e) => e.daily).reduce((s, e) => s + e.plan, 0) / 30 || 1000
+  const dailyPlan = data.envs.filter((e) => e.daily).reduce((s, e) => s + planOf(e, data), 0) / 30 || 1000
   const first = data.txs.reduce((min, t) => Math.min(min, new Date(t.date).getTime()), Infinity)
   const lead = (from.getDay() + 6) % 7 // Monday first
   const days = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()

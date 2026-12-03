@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { useState, type CSSProperties } from 'react'
-import { CLASS_KINDS, db, setSetting, uid, type ClassEvent } from '../db'
-import { envelopeBalances, fmt, fmtDate } from '../logic'
+import { CLASS_KINDS, db, uid, type ClassEvent } from '../db'
+import { classIncome, envelopeBalances, fmt, fmtDate, planOf } from '../logic'
 import { splitClass, useSheets } from '../sheets'
 import { Capsule, Sheet, TxRow, useToast, type Data } from '../ui'
 
@@ -46,7 +46,7 @@ export default function ClassFund({ data }: { data: Data }) {
 
       <section className="section no-print">
         <div className="capsules" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
-          {cls.map((e, i) => <Capsule key={e.id} index={i} env={e} balance={bal.get(e.id) ?? 0} onClick={() => openEnvelope(e.id)} />)}
+          {cls.map((e, i) => <Capsule key={e.id} index={i} env={e} full={planOf(e, data)} balance={bal.get(e.id) ?? 0} onClick={() => openEnvelope(e.id)} />)}
         </div>
         <div className="deck-actions">
           <button className="btn" onClick={() => openAdd({ mode: 'expense', owner: 'class' })}>Add expense</button>
@@ -118,26 +118,27 @@ function classMonth(data: Data, from: Date, to: Date) {
 
 function FundReminder({ data }: { data: Data }) {
   const toast = useToast()
+  const src = classIncome(data)
   const now = new Date()
   const from = new Date(now.getFullYear(), now.getMonth(), 1)
   const got = data.txs.some((t) => t.type === 'income' && t.incomeKind === 'class' && !t.eventId && new Date(t.date) >= from && t.status === 'done')
-  const [amount, setAmount] = useState(String((data.settings.classMonthly as number) ?? 50000))
-  if (got) return null
+  const [amount, setAmount] = useState(src?.amount ? String(src.amount) : '')
+  if (!src || got || now.getDate() < Math.max(1, src.day - 2)) return null
   const month = now.toLocaleDateString('en-GB', { month: 'long' })
   async function record() {
     const value = Number(amount.replace(/\D/g, '')) || 0
-    if (!value) return
-    await setSetting('classMonthly', value)
-    await db.txs.add({ id: uid(), date: new Date().toISOString(), type: 'income', amount: value, status: 'done', source: 'manual', accountId: 'bcc', incomeKind: 'class', merchant: `Class fund, ${month}`, allocations: splitClass(value, data.envs.filter((e) => e.owner === 'class')) })
+    if (!value || !src) return
+    if (!src.amount) await db.incomes.update(src.id, { amount: value })
+    await db.txs.add({ id: uid(), date: new Date().toISOString(), type: 'income', amount: value, status: 'done', source: 'manual', accountId: src.accountId, incomeKind: 'class', sourceId: src.id, merchant: `${src.name}, ${month}`, allocations: splitClass(value, data.envs.filter((e) => e.owner === 'class')) })
     toast(`${fmt(value)} split into Spend and Reserve`)
   }
   return (
     <motion.div className="card section fund-card no-print" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
-      <h3>{month}'s class money isn't recorded yet</h3>
-      <p className="muted" style={{ fontSize: 14, margin: '4px 0 10px' }}>Once it arrives, record it here. It splits into Spend and Reserve by your shares.</p>
+      <h3>{month}'s {src.name.toLowerCase()} isn't recorded yet</h3>
+      <p className="muted" style={{ fontSize: 14, margin: '4px 0 10px' }}>Usually arrives around the {src.day}th. Once it's here, record it: it splits by your shares.</p>
       <div className="row">
-        <input className="input num" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Amount received" style={{ flex: 1 }} />
-        <button className="btn" onClick={record}>Record</button>
+        <input className="input num" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Amount received" placeholder="Amount" style={{ flex: 1 }} />
+        <button className="btn" disabled={!amount} onClick={record}>Record</button>
       </div>
     </motion.div>
   )

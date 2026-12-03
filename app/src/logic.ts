@@ -1,5 +1,6 @@
 import { parseNotification, type Parsed } from './parse'
-import { db, uid, getSetting, setSetting, ALL_TABLES, type Account, type Envelope, type Tx, type Owner, type ClassKind } from './db'
+import { effectivePlan, expectedIncome, lastOccurrence, nextPayday } from './budget'
+import { db, uid, getSetting, setSetting, ALL_TABLES, type Account, type Envelope, type Tx, type Owner, type ClassKind, type IncomeSource } from './db'
 
 const DAY = 86_400_000
 
@@ -80,15 +81,39 @@ export interface Period {
   elapsed: number // 0..1
 }
 
-export function period(startIso: string | null, now = new Date()): Period {
-  const start = startIso ? new Date(startIso) : new Date(now.getFullYear(), now.getMonth() - (now.getDate() >= 22 ? 0 : 1), 22)
-  const nextPay = new Date(start)
-  nextPay.setMonth(nextPay.getMonth() + 1)
+/**
+ * Budget period. With a main income: from its last arrival (or its usual day) to its next usual day.
+ * Without one: the calendar month.
+ */
+export function period(startIso: string | null, mainDay: number | null, now = new Date()): Period {
+  let start: Date, nextPay: Date
+  if (mainDay) {
+    start = startIso ? new Date(startIso) : lastOccurrence(mainDay, now)
+    nextPay = nextPayday(start, mainDay)
+  } else {
+    start = new Date(now.getFullYear(), now.getMonth(), 1)
+    nextPay = new Date(now.getFullYear(), now.getMonth() + 1, 1)
+  }
   const daysTotal = Math.max(1, Math.round((nextPay.getTime() - start.getTime()) / DAY))
   const daysLeft = Math.max(1, Math.ceil((nextPay.getTime() - now.getTime()) / DAY))
   const elapsed = Math.min(1, Math.max(0, (now.getTime() - start.getTime()) / (nextPay.getTime() - start.getTime())))
   return { start, nextPay, daysLeft, daysTotal, elapsed }
 }
+
+type Budgety = { settings: Record<string, unknown>; incomes: IncomeSource[]; envs: Envelope[] }
+
+export const mainIncome = (d: { incomes: IncomeSource[] }) => d.incomes.find((s) => s.main && s.target === 'me')
+export const classIncome = (d: { incomes: IncomeSource[] }) => d.incomes.find((s) => s.target === 'class')
+export const periodOf = (d: Budgety, now = new Date()) => period((d.settings.periodStart as string) ?? null, mainIncome(d)?.day ?? null, now)
+
+/** ₸ an envelope can expect per period: fixed amount, or its percent of expected income; class: share of class income. */
+export function planOf(env: Envelope, d: Budgety) {
+  if (env.owner === 'class') return Math.round(((classIncome(d)?.amount ?? 0) * env.plan) / 100)
+  const personal = d.envs.filter((e) => e.owner === 'me')
+  return effectivePlan(env, personal, expectedIncome(d.incomes))
+}
+
+export const planLabel = (env: Envelope) => env.owner === 'class' || env.planType === 'percent' ? `${env.plan}%` : fmt(env.plan)
 
 const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString()
 
@@ -156,7 +181,7 @@ export function advise(envs: Envelope[], accounts: Account[], txs: Tx[], p: Peri
   }
 
   const emergencyIn = txs.some((t) => t.status === 'done' && new Date(t.date) >= p.start && (t.allocations?.some((a) => a.envelopeId === 'emergency') || t.toEnvelopeId === 'emergency'))
-  if (!emergencyIn && p.elapsed > 0.15 && byId.has('emergency')) out.push({ id: 'emergency', tone: 'info', title: 'Emergency Fund got nothing this period', body: `Your plan is ${fmt(byId.get('emergency')!.plan)} each payday. Even part of it keeps the habit alive.` })
+  if (!emergencyIn && p.elapsed > 0.15 && byId.has('emergency')) out.push({ id: 'emergency', tone: 'info', title: 'Emergency Fund got nothing this period', body: `Your plan is ${planLabel(byId.get('emergency')!)} each payday. Even part of it keeps the habit alive.` })
 
   const owed = txs.filter((t) => t.type === 'move' && t.borrowed && !t.repaidById && t.status === 'done')
   for (const t of owed) {

@@ -1,8 +1,9 @@
 import { useState, type CSSProperties } from 'react'
 import { CheckIn } from '../checkin'
 import { EnvelopeEditor } from '../envelopes'
-import { advise, envelopeBalances, fmt, fmtDate, period, safeToSpendToday } from '../logic'
+import { advise, envelopeBalances, fmt, fmtDate, periodOf, planOf, safeToSpendToday } from '../logic'
 import { checkinDue, planAdvice, streak } from '../plan'
+import { dayIn } from '../budget'
 import { setSetting } from '../db'
 import { useSheets } from '../sheets'
 import { Capsule, IconSettings, Sheet, TxRow, type Data } from '../ui'
@@ -11,7 +12,7 @@ const TONE = { warn: 'var(--warn)', good: 'var(--good)', info: 'var(--info)' }
 
 export default function Home({ data }: { data: Data }) {
   const { openEnvelope, openTx, openAdd, openDistribute } = useSheets()
-  const p = period((data.settings.periodStart as string) ?? null)
+  const p = periodOf(data)
   const bal = envelopeBalances(data.txs)
   const safe = safeToSpendToday(data.envs, bal, data.txs, p)
   const mine = data.envs.filter((e) => e.owner === 'me' && !e.goal)
@@ -20,12 +21,21 @@ export default function Home({ data }: { data: Data }) {
   const st = streak(data.settings.streakDays as string[] | undefined)
   const [checkin, setCheckin] = useState(false)
   const [editEnvs, setEditEnvs] = useState(false)
-  const due = checkinDue(data.settings.lastCheckin as string | undefined)
+  const due = checkinDue(data.settings.lastCheckin as string | undefined, data.prefs.checkinDay)
   // Wrapped of the period that just ended: offered for a week after payday, once there's history before it
   const showWrapped = data.settings.wrappedSeen !== p.start.toISOString()
     && Date.now() - p.start.getTime() < 7 * 86_400_000
     && data.txs.some((t) => t.type === 'expense' && new Date(t.date) < p.start)
   const pendingIncome = data.txs.find((t) => t.type === 'income' && t.status === 'inbox' && t.incomeKind === 'stipend')
+  // personal incomes whose usual day has come this month but nothing from them is recorded since
+  const dueIncomes = data.incomes.filter((src) => {
+    if (src.target !== 'me') return false
+    const expected = dayIn(new Date().getFullYear(), new Date().getMonth(), src.day)
+    const late = (Date.now() - expected.getTime()) / 86_400_000
+    if (late < 0 || late > 12) return false
+    const since = new Date(expected.getTime() - 6 * 86_400_000)
+    return !data.txs.some((t) => t.type === 'income' && t.sourceId === src.id && new Date(t.date) >= since)
+  })
   const recent = data.txs.filter((t) => t.status === 'done' && t.type !== 'opening').slice(0, 6)
   const hour = new Date().getHours()
 
@@ -73,10 +83,18 @@ export default function Home({ data }: { data: Data }) {
         {checkin && <CheckIn data={data} done={() => setCheckin(false)} />}
       </Sheet>
 
+      {dueIncomes.map((src) => (
+        <div key={src.id} className="card section due-card">
+          <div className="between">
+            <div><h3>{src.emoji} {src.name} expected</h3><p className="muted" style={{ margin: '4px 0 0', fontSize: 14 }}>Usually around the {src.day}th{src.amount ? `, about ${fmt(src.amount)}` : ''}. Arrived?</p></div>
+            <button className="btn small" onClick={() => openAdd({ mode: 'income', sourceId: src.id, amount: src.amount || undefined })}>Record</button>
+          </div>
+        </div>
+      ))}
       {pendingIncome && (
         <div className="card section" style={{ borderColor: 'var(--good)' }}>
           <div className="between">
-            <div><h3>{fmt(pendingIncome.amount)} payday money arrived</h3><p className="muted" style={{ margin: '4px 0 0', fontSize: 14 }}>Give every tenge a job.</p></div>
+            <div><h3>{fmt(pendingIncome.amount)} {data.allIncomes.find((x) => x.id === pendingIncome.sourceId)?.name.toLowerCase() ?? 'income'} arrived</h3><p className="muted" style={{ margin: '4px 0 0', fontSize: 14 }}>Give every tenge a job.</p></div>
             <button className="btn small" onClick={() => openDistribute(pendingIncome.id)}>Distribute</button>
           </div>
         </div>
@@ -85,7 +103,7 @@ export default function Home({ data }: { data: Data }) {
       <section className="section">
         <div className="between"><h2>Envelopes</h2><span className="row" style={{ gap: 16 }}><button className="link" onClick={() => setEditEnvs(true)}>Edit</button><button className="link" onClick={() => openAdd({ mode: 'move' })}>Move money</button></span></div>
         <div className="capsules">
-          {mine.map((e, i) => <Capsule key={e.id} index={i} env={e} balance={bal.get(e.id) ?? 0} onClick={() => openEnvelope(e.id)} />)}
+          {mine.map((e, i) => <Capsule key={e.id} index={i} env={e} full={planOf(e, data)} balance={bal.get(e.id) ?? 0} onClick={() => openEnvelope(e.id)} />)}
         </div>
       </section>
 

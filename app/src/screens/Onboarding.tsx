@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { db, uid, setSetting } from '../db'
 import { fmt } from '../logic'
 import type { Data } from '../ui'
+import { IncomeEditor } from '../settings'
 
 const num = (s?: string) => Number((s ?? '').replace(/\D/g, '')) || 0
 
@@ -52,17 +53,23 @@ export default function Onboarding({ data }: { data: Data }) {
       <button className="btn wide" onClick={() => setStep(3)}>Next</button>
     </>,
     <>
-      <h1>When did the last stipend arrive?</h1>
-      <p className="muted">Your budget runs from payday to payday. This sets how many days the money has to last.</p>
-      <input className="input" type="date" value={payday} onChange={(e) => setPayday(e.target.value)} aria-label="Last stipend date" />
+      <h1>Where does your money come from?</h1>
+      <p className="muted">Add each regular income: amount and the day it usually arrives. Mark one as main — your budget runs from one main payday to the next.</p>
+      <IncomeEditor data={data} />
+      <button className="btn wide" onClick={() => setStep(4)}>Next</button>
+    </>,
+    <>
+      <h1>When did your main income last arrive?</h1>
+      <p className="muted">This sets how many days the money has to last. Envelope plans start from a simple template — change them any time in Settings.</p>
+      <input className="input" type="date" value={payday} onChange={(e) => setPayday(e.target.value)} aria-label="Last main income date" />
       <button className="btn wide" onClick={finish}>Start</button>
-      <button className="link" onClick={finish}>Skip, assume the 22nd</button>
+      <button className="link" onClick={finish}>Skip, use its usual day</button>
     </>,
   ]
 
   return (
     <div className="app" style={{ paddingBottom: 40 }}>
-      <div className="row" style={{ gap: 6, marginBottom: 28 }} aria-label={`Step ${step + 1} of 4`}>
+      <div className="row" style={{ gap: 6, marginBottom: 28 }} aria-label={`Step ${step + 1} of ${steps.length}`}>
         {steps.map((_, i) => <i key={i} style={{ flex: 1, height: 4, borderRadius: 4, background: i <= step ? 'var(--milk)' : 'var(--line)' }} />)}
       </div>
       <motion.div key={step} className="stack" style={{ gap: 18 }} initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.25 }}>

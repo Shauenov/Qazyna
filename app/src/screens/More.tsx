@@ -1,16 +1,16 @@
 import { useRef, useState } from 'react'
-import { db, uid, setSetting } from '../db'
+import { setSetting } from '../db'
 import { accountBalances, envelopeBalances, exportBackup, fmt, fmtDate, importBackup, intakeFromHash } from '../logic'
 import { EnvelopeEditor } from '../envelopes'
+import { AccountEditor, IncomeEditor, PrefsEditor } from '../settings'
 import { useToast, type Data } from '../ui'
 
 export default function More({ data }: { data: Data }) {
   const toast = useToast()
-  const acc = accountBalances(data.accounts, data.txs)
+  const acc = accountBalances(data.allAccounts, data.txs)
   const env = envelopeBalances(data.txs)
   const totalAcc = [...acc.values()].reduce((s, v) => s + v, 0)
   const totalEnv = [...env.values()].reduce((s, v) => s + v, 0)
-  const [fix, setFix] = useState<Record<string, string>>({})
   const [test, setTest] = useState('Покупка: 2 350 ₸\nMAGNUM CASH&CARRY\nДоступно: 12 000 ₸')
   const [busy, setBusy] = useState(false)
   const [report, setReport] = useState('')
@@ -19,41 +19,33 @@ export default function More({ data }: { data: Data }) {
   const lastBackup = data.settings.lastBackup as string | undefined
   const intakeUrl = `${location.origin}${location.pathname}#/intake?src=kaspi&title=[notification_title]&text=[notification]`
 
-  const seen = (id: string) => data.settings[`available:${id}`] as { amount: number; at: string } | undefined
-
-  async function reconcile(id: string) {
-    const real = Number((fix[id] ?? '').replace(/\D/g, ''))
-    if (!fix[id]) return
-    const diff = real - (acc.get(id) ?? 0)
-    if (diff) await db.txs.add({ id: uid(), date: new Date().toISOString(), type: 'adjust', amount: diff, status: 'done', source: 'manual', accountId: id, note: 'Matched to bank' })
-    setFix({ ...fix, [id]: '' })
-    toast(diff ? `Corrected by ${fmt(diff)}` : 'Already matches')
-  }
-
   return (
     <>
       <h1>More</h1>
 
       <section className="section card">
+        <h2>Income</h2>
+        <p className="muted" style={{ fontSize: 14, margin: '6px 0 10px' }}>Money you expect regularly. The main one starts each budget period; the app reminds you when something is due.</p>
+        <IncomeEditor data={data} />
+      </section>
+
+      <section className="section card">
         <h2>Accounts</h2>
-        <p className="muted" style={{ fontSize: 14, margin: '6px 0 10px' }}>Type what your bank app shows to correct a balance.</p>
-        {data.accounts.map((a) => (
-          <div key={a.id} className="between" style={{ padding: '6px 0' }}>
-            <span>{a.emoji} {a.name}<br /><span className="num" style={{ fontSize: 15 }}>{fmt(acc.get(a.id) ?? 0)}</span>
-              {seen(a.id) && <button className="link" style={{ display: 'block', fontSize: 12 }} onClick={() => setFix({ ...fix, [a.id]: String(seen(a.id)!.amount) })}>Bank said {fmt(seen(a.id)!.amount)} on {fmtDate(seen(a.id)!.at)}</button>}</span>
-            <span className="row">
-              <input className="input num" inputMode="numeric" style={{ width: 110, height: 40 }} placeholder="In bank" value={fix[a.id] ?? ''} onChange={(e) => setFix({ ...fix, [a.id]: e.target.value })} />
-              <button className="btn small" disabled={!fix[a.id]} onClick={() => reconcile(a.id)}>Match</button>
-            </span>
-          </div>
-        ))}
+        <p className="muted" style={{ fontSize: 14, margin: '6px 0 10px' }}>Tap a name to rename it. Type what your bank app shows to correct a balance.</p>
+        <AccountEditor data={data} />
         <div className="between" style={{ marginTop: 10 }}><span className="muted">In accounts / in envelopes</span><span className="num">{fmt(totalAcc)} / {fmt(totalEnv)}</span></div>
       </section>
 
       <section className="section card">
         <h2>Envelopes</h2>
-        <p className="muted" style={{ fontSize: 14, margin: '6px 0 10px' }}>Tap to edit name, icon, colour and plan. Drag the handle to change the order on Home.</p>
+        <p className="muted" style={{ fontSize: 14, margin: '6px 0 10px' }}>Tap to edit name, icon, colour and plan (fixed ₸ or % of income). Drag the handle to change the order on Home.</p>
         <EnvelopeEditor data={data} />
+      </section>
+
+      <section className="section card">
+        <h2>Rules</h2>
+        <p className="muted" style={{ fontSize: 14, margin: '6px 0 10px' }}>Small habits the app nudges you about.</p>
+        <PrefsEditor data={data} />
       </section>
 
       <section className="section card">
@@ -114,7 +106,7 @@ export default function More({ data }: { data: Data }) {
 
       <section className="section card">
         <h2>Period</h2>
-        <p className="muted" style={{ fontSize: 14, margin: '6px 0 10px' }}>Current period started {data.settings.periodStart ? fmtDate(data.settings.periodStart as string) : 'on the 22nd (estimated)'}. It restarts each time you distribute a stipend.</p>
+        <p className="muted" style={{ fontSize: 14, margin: '6px 0 10px' }}>Current period started {data.settings.periodStart ? fmtDate(data.settings.periodStart as string) : 'on your main income day (estimated)'}. It restarts each time you distribute your main income. Set it by hand if it's off:</p>
         <input className="input" type="date" aria-label="Period start date" onChange={(e) => e.target.value && setSetting('periodStart', new Date(e.target.value + 'T09:00').toISOString()).then(() => toast('Period start changed'))} />
       </section>
     </>

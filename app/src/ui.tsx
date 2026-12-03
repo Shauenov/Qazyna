@@ -1,7 +1,8 @@
 import { AnimatePresence, motion, useDragControls } from 'framer-motion'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { createContext, useCallback, useContext, useState, type CSSProperties, type ReactNode } from 'react'
-import { db, CLASS_KINDS, type Envelope, type Tx, type Account } from './db'
+import { createPortal } from 'react-dom'
+import { db, CLASS_KINDS, prefsOf, type Envelope, type Tx, type Account } from './db'
 import { fmt, fmtDate, fmtTime } from './logic'
 
 /* ---------- data ---------- */
@@ -17,10 +18,16 @@ export function useData() {
   const events = useLiveQuery(() => db.events.orderBy('date').toArray(), [])
   const students = useLiveQuery(() => db.students.orderBy('name').toArray(), [])
   const ideas = useLiveQuery(() => db.ideas.toArray(), [])
-  if (!allEnvs || !accounts || !txs || !settings || !wishes || !debts || !subs || !events || !students || !ideas) return null
+  const allIncomes = useLiveQuery(() => db.incomes.orderBy('order').toArray(), [])
+  if (!allEnvs || !accounts || !txs || !settings || !wishes || !debts || !subs || !events || !students || !ideas || !allIncomes) return null
   const s = Object.fromEntries(settings.map((x) => [x.key, x.value])) as Record<string, unknown>
   // envs = active envelopes for lists and pickers; allEnvs also resolves names in history
-  return { envs: allEnvs.filter((e) => !e.archived), allEnvs, accounts, txs, settings: s, wishes, debts, subs, events, students, ideas }
+  return {
+    envs: allEnvs.filter((e) => !e.archived), allEnvs,
+    accounts: accounts.filter((a) => !a.archived), allAccounts: accounts,
+    incomes: allIncomes.filter((i) => !i.archived), allIncomes,
+    txs, settings: s, prefs: prefsOf(s), wishes, debts, subs, events, students, ideas,
+  }
 }
 export type Data = NonNullable<ReturnType<typeof useData>>
 
@@ -54,7 +61,8 @@ export function ToastHost({ children }: { children: ReactNode }) {
 export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title?: string; children: ReactNode }) {
   // drag to close only from the grab bar, so lists inside the sheet can scroll and be reordered
   const controls = useDragControls()
-  return (
+  // portal to <body>: a parent with transform or backdrop-filter would otherwise trap the fixed sheet inside it
+  return createPortal(
     <AnimatePresence>
       {open && (
         <>
@@ -81,14 +89,16 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
           </motion.div>
         </>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   )
 }
 
 /* ---------- capsule ---------- */
 
-export function Capsule({ env, balance, onClick, index = 0 }: { env: Envelope; balance: number; onClick?: () => void; index?: number }) {
-  const ref = env.owner === 'class' ? Math.max(balance, 25000) : Math.max(env.plan, balance, 1)
+/** `full` = the amount that fills the capsule (the envelope's plan in ₸ for one period). */
+export function Capsule({ env, balance, full, onClick, index = 0 }: { env: Envelope; balance: number; full: number; onClick?: () => void; index?: number }) {
+  const ref = Math.max(full, balance, 1)
   const level = balance <= 0 ? 0 : Math.min(1, balance / ref)
   const style = { '--c': env.color, '--c-top': env.color } as CSSProperties
   return (
