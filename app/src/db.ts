@@ -229,9 +229,11 @@ export interface Prefs {
   debtRemindDays: number
   /** where leftovers go at payday */
   leftoverTo: string
+  /** the account your envelopes live in; money there not in an envelope is "free" */
+  budgetAccount: string
 }
 
-export const DEFAULT_PREFS: Prefs = { coolingHours: 48, checkinDay: 0, subWarnDays: 3, debtRemindDays: 14, leftoverTo: 'emergency' }
+export const DEFAULT_PREFS: Prefs = { coolingHours: 48, checkinDay: 0, subWarnDays: 3, debtRemindDays: 14, leftoverTo: 'emergency', budgetAccount: 'bcc' }
 export const prefsOf = (settings: Record<string, unknown>): Prefs => ({ ...DEFAULT_PREFS, ...((settings.prefs as Partial<Prefs>) ?? {}) })
 
 export const uid = () => crypto.randomUUID()

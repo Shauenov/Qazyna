@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from 'react'
 import { CheckIn } from '../checkin'
 import { EnvelopeEditor } from '../envelopes'
-import { advise, envelopeBalances, fmt, fmtDate, periodOf, planOf, safeToSpendToday, unassignedOf } from '../logic'
+import { advise, envelopeBalances, fmt, fmtDate, periodOf, planOf, safeToSpendToday, budgetSplit } from '../logic'
 import { checkinDue, planAdvice, streak } from '../plan'
 import { incomeDue } from '../budget'
 import { setSetting } from '../db'
@@ -14,11 +14,13 @@ export default function Home({ data }: { data: Data }) {
   const { openEnvelope, openTx, openAdd, openDistribute } = useSheets()
   const p = periodOf(data)
   const bal = envelopeBalances(data.txs)
-  const free = unassignedOf(data.allAccounts, data.txs, undefined, bal)
+  const budget = budgetSplit(data.allAccounts, data.txs, data.prefs.budgetAccount, undefined, bal)
+  const free = budget.free
+  const homeName = data.allAccounts.find((a) => a.id === data.prefs.budgetAccount)?.name ?? 'account'
   const safe = safeToSpendToday(data.envs, bal, data.txs, p)
   const mine = data.envs.filter((e) => e.owner === 'me' && !e.goal)
   const rank = { warn: 0, info: 1, good: 2 }
-  const advice = [...advise(data.envs, data.accounts, data.txs, p), ...planAdvice(data, bal)].sort((a, b) => rank[a.tone] - rank[b.tone]).slice(0, 5)
+  const advice = [...advise(data.envs, data.accounts, data.txs, p, data.prefs.budgetAccount), ...planAdvice(data, bal)].sort((a, b) => rank[a.tone] - rank[b.tone]).slice(0, 5)
   const st = streak(data.settings.streakDays as string[] | undefined)
   const [checkin, setCheckin] = useState(false)
   const [editEnvs, setEditEnvs] = useState(false)
@@ -89,7 +91,7 @@ export default function Home({ data }: { data: Data }) {
       {free >= 500 && (
         <a className="card section assign-card" href="#/assign">
           <span className="mini-coin" aria-hidden>₸</span>
-          <span style={{ flex: 1 }}><h3>{fmt(free)} isn't in any envelope</h3><span className="muted" style={{ fontSize: 14 }}>Drag it into envelopes to give it a job.</span></span>
+          <span style={{ flex: 1 }}><h3>{fmt(free)} free on {homeName}</h3><span className="muted" style={{ fontSize: 14 }}>Not in any envelope yet. Drag it in to give it a job.</span></span>
           <span className="btn small">Assign</span>
         </a>
       )}
@@ -103,7 +105,7 @@ export default function Home({ data }: { data: Data }) {
       )}
 
       <section className="section">
-        <div className="between"><h2>Envelopes</h2><span className="row" style={{ gap: 16 }}><button className="link" onClick={() => setEditEnvs(true)}>Edit</button><a className="link" href="#/assign">Assign</a></span></div>
+        <div className="between"><h2>Envelopes <span className="env-total num">{fmt(budget.inEnvelopes)}</span></h2><span className="row" style={{ gap: 16 }}><button className="link" onClick={() => setEditEnvs(true)}>Edit</button><a className="link" href="#/assign">Assign</a></span></div>
         <div className="capsules">
           {mine.map((e, i) => <Capsule key={e.id} index={i} env={e} full={planOf(e, data)} balance={bal.get(e.id) ?? 0} onClick={() => openEnvelope(e.id)} />)}
         </div>

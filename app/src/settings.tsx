@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { db, setSetting, uid, type Account, type IncomeSource, type Prefs } from './db'
 import { percentTotal } from './budget'
-import { accountBalances, fmt, fmtDate } from './logic'
+import { accountBalances, budgetSplit, fmt, fmtDate } from './logic'
 import { AccountSeg, Sheet, useToast, type Data } from './ui'
 
 const num = (s: string) => Number(s.replace(/\D/g, '')) || 0
@@ -98,10 +98,14 @@ export function AccountEditor({ data }: { data: Data }) {
   const [fix, setFix] = useState<Record<string, string>>({})
   const [edit, setEdit] = useState<Account | 'new' | null>(null)
   const seen = (id: string) => data.settings[`available:${id}`] as { amount: number; at: string } | undefined
+  const budgetId = data.prefs.budgetAccount
+  const split = budgetSplit(data.allAccounts, data.txs, budgetId, acc)
+  /** what the bank shows as this account's own balance: for the budget account that's the free part (the main card) */
+  const shown = (id: string) => (id === budgetId ? split.free : acc.get(id) ?? 0)
 
   async function reconcile(id: string) {
     if (!fix[id]) return
-    const diff = num(fix[id]) - (acc.get(id) ?? 0)
+    const diff = num(fix[id]) - shown(id)
     if (diff) await db.txs.add({ id: uid(), date: new Date().toISOString(), type: 'adjust', amount: diff, status: 'done', source: 'manual', accountId: id, note: 'Matched to bank' })
     setFix({ ...fix, [id]: '' })
     toast(diff ? `Corrected by ${fmt(diff)}` : 'Already matches')
@@ -112,11 +116,12 @@ export function AccountEditor({ data }: { data: Data }) {
       {data.accounts.map((a) => (
         <div key={a.id} className="between" style={{ padding: '6px 0' }}>
           <button style={{ textAlign: 'left' }} onClick={() => setEdit(a)} aria-label={`Edit ${a.name}`}>
-            {a.emoji} {a.name}<br /><span className="num" style={{ fontSize: 15 }}>{fmt(acc.get(a.id) ?? 0)}</span>
+            {a.emoji} {a.name}{a.id === budgetId && <em className="tag">envelopes</em>}<br /><span className="num" style={{ fontSize: 15 }}>{fmt(shown(a.id))}</span>
+            {a.id === budgetId && <span className="dim" style={{ display: 'block', fontSize: 12 }}>free · +{fmt(split.inEnvelopes)} in envelopes = {fmt(split.total)}</span>}
             {seen(a.id) && <span className="link" style={{ display: 'block', fontSize: 12 }} onClick={(e) => { e.stopPropagation(); setFix({ ...fix, [a.id]: String(seen(a.id)!.amount) }) }}>Bank said {fmt(seen(a.id)!.amount)} on {fmtDate(seen(a.id)!.at)}</span>}
           </button>
           <span className="row">
-            <input className="input num" inputMode="numeric" style={{ width: 110, height: 40 }} placeholder="In bank" value={fix[a.id] ?? ''} onChange={(e) => setFix({ ...fix, [a.id]: e.target.value })} aria-label={`Balance in ${a.name}`} />
+            <input className="input num" inputMode="numeric" style={{ width: 110, height: 40 }} placeholder={a.id === budgetId ? 'Main card' : 'In bank'} value={fix[a.id] ?? ''} onChange={(e) => setFix({ ...fix, [a.id]: e.target.value })} aria-label={`Balance in ${a.name}`} />
             <button className="btn small" disabled={!fix[a.id]} onClick={() => reconcile(a.id)}>Match</button>
           </span>
         </div>
@@ -171,6 +176,10 @@ export function PrefsEditor({ data }: { data: Data }) {
         <input className="input num" inputMode="numeric" style={{ width: 90, height: 40, textAlign: 'right' }} defaultValue={p.subWarnDays} onBlur={(e) => set({ subWarnDays: n(e.target.value, 0, 14) })} /></label>
       <label className="between"><span>Remind who owes me after, days</span>
         <input className="input num" inputMode="numeric" style={{ width: 90, height: 40, textAlign: 'right' }} defaultValue={p.debtRemindDays} onBlur={(e) => set({ debtRemindDays: n(e.target.value, 1, 365) })} /></label>
+      <label className="between"><span>Envelopes live in</span>
+        <select className="input" style={{ width: 170, height: 40 }} value={p.budgetAccount} onChange={(e) => set({ budgetAccount: e.target.value })}>
+          {data.accounts.map((a) => <option key={a.id} value={a.id}>{a.emoji} {a.name}</option>)}
+        </select></label>
       <label className="between"><span>At payday, leftovers go to</span>
         <select className="input" style={{ width: 170, height: 40 }} value={p.leftoverTo} onChange={(e) => set({ leftoverTo: e.target.value })}>
           {data.envs.filter((e) => e.owner === 'me').map((e) => <option key={e.id} value={e.id}>{e.emoji} {e.name}</option>)}

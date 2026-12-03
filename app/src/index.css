@@ -350,3 +350,4 @@ code.url { display: block; font-size: 12px; word-break: break-all; background: v
 .drop-plan { font-size: 11px; font-weight: 700; color: var(--dim); }
 .assign-card { display: flex; align-items: center; gap: 12px; text-decoration: none; border-color: #FFD166; background: linear-gradient(135deg, rgba(255,209,102,.16), rgba(22,28,69,.72)); }
 .mini-coin { width: 40px; height: 40px; flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: #3A2A05; background: radial-gradient(circle at 32% 28%, #FFF1B8, #FFD166 45%, #E9A93A); }
+.env-total { font-family: var(--display); font-size: 14px; font-weight: 600; color: var(--mist); margin-left: 6px; }

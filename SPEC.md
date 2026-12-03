@@ -6,7 +6,8 @@ Hosted on GitHub Pages (shell only — no data leaves the phone).
 
 ## Money model
 
-**Accounts** — where money physically is: `BCC` (sectors), `Kaspi Gold`, `Cash`.
+**Accounts** — where money physically is: `BCC` (sectors), `Kaspi Gold`, `Cash`, any added.
+**Envelopes live inside one budget account** (default BCC, set in Rules), like its sub-accounts. That account shows *free* money = its total − all envelopes (the bank's main card). Assigning moves free money into an envelope; other accounts stay separate until transferred in.
 **Envelopes** — what money is for. A BCC→Kaspi transfer is a *move*, not an expense.
 An expense = account debit + envelope debit.
 

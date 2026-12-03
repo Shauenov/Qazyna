@@ -111,14 +111,18 @@ export function spentInPeriod(txs: Tx[], envelopeId: string, from: Date, to = ne
 }
 
 /**
- * Money in your accounts that no envelope holds yet.
- * Unsorted Inbox items have left the account but not an envelope — they don't count as unassigned.
+ * Envelopes live inside one budget account (like sub-accounts of the BCC card).
+ * total       — everything on that account, envelopes included
+ * inEnvelopes — what all envelopes hold
+ * free        — the rest: money on the account not given to any envelope yet (the "main card")
+ * Unsorted Inbox items paid from the budget account have left it but no envelope yet, so they don't lower `free`.
  */
-export function unassignedOf(accounts: Account[], txs: Tx[], acc = accountBalances(accounts, txs), bal = envelopeBalances(txs)) {
-  const pending = txs.filter((t) => t.status === 'inbox' && !t.passthrough).reduce((s, t) => s + (t.type === 'expense' ? t.amount : t.type === 'income' ? -t.amount : 0), 0)
-  const totalAcc = [...acc.values()].reduce((s, v) => s + v, 0) + pending
-  const totalEnv = [...bal.values()].reduce((s, v) => s + v, 0)
-  return totalAcc - totalEnv
+export function budgetSplit(accounts: Account[], txs: Tx[], budgetId: string, acc = accountBalances(accounts, txs), bal = envelopeBalances(txs)) {
+  const pending = txs.filter((t) => t.status === 'inbox' && !t.passthrough && t.accountId === budgetId)
+    .reduce((s, t) => s + (t.type === 'expense' ? t.amount : t.type === 'income' ? -t.amount : 0), 0)
+  const total = acc.get(budgetId) ?? 0
+  const inEnvelopes = [...bal.values()].reduce((s, v) => s + v, 0)
+  return { total, inEnvelopes, free: total + pending - inEnvelopes }
 }
 
 /* ---------- advice (rule based) ---------- */
@@ -131,7 +135,7 @@ export interface Advice {
   action?: { label: string; href: string }
 }
 
-export function advise(envs: Envelope[], accounts: Account[], txs: Tx[], p: Period, now = new Date()): Advice[] {
+export function advise(envs: Envelope[], accounts: Account[], txs: Tx[], p: Period, budgetId = 'bcc', now = new Date()): Advice[] {
   const out: Advice[] = []
   const bal = envelopeBalances(txs)
   const acc = accountBalances(accounts, txs)
@@ -177,8 +181,9 @@ export function advise(envs: Envelope[], accounts: Account[], txs: Tx[], p: Peri
     if (from && to) out.push({ id: `owe-${t.id}`, tone: 'info', title: `${to.name} owes ${from.name} ${fmt(t.amount)}`, body: `Borrowed on ${fmtDate(t.date)}. Pay it back at the next Distribute.` })
   }
 
-  const unassigned = unassignedOf(accounts, txs, acc, bal)
-  if (unassigned <= -500) out.push({ id: 'unassigned', tone: 'warn', title: `Envelopes hold ${fmt(-unassigned)} more than your accounts`, body: 'Something was spent but not recorded, or a balance is off. Check your accounts in Settings.', action: { label: 'Check accounts', href: '#/more' } })
+  const { free } = budgetSplit(accounts, txs, budgetId, acc, bal)
+  const home = accounts.find((a) => a.id === budgetId)?.name ?? 'the budget account'
+  if (free <= -500) out.push({ id: 'unassigned', tone: 'warn', title: `Envelopes hold ${fmt(-free)} more than ${home} has`, body: `Money left ${home} without being taken from an envelope — maybe a transfer to Kaspi you'll spend soon, or an expense not recorded. Check balances in Settings.`, action: { label: 'Check accounts', href: '#/more' } })
 
   // class pace
   const spendEnv = byId.get('class-spend')

@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from 'react'
 import { db, uid, setSetting } from './db'
-import { accountBalances, fmt } from './logic'
+import { accountBalances, budgetSplit, fmt } from './logic'
 import { weekSummary } from './plan'
 import { useToast, type Data } from './ui'
 
@@ -11,6 +11,9 @@ export function CheckIn({ data, done }: { data: Data; done: () => void }) {
   const [real, setReal] = useState<Record<string, string>>({})
   const inbox = data.txs.filter((t) => t.status === 'inbox').length
   const acc = accountBalances(data.accounts, data.txs)
+  const budgetId = data.prefs.budgetAccount
+  const free = budgetSplit(data.accounts, data.txs, budgetId, acc).free
+  const shown = (id: string) => (id === budgetId ? free : acc.get(id) ?? 0)
   const week = weekSummary(data)
   const count = (data.settings.checkinCount as number) ?? 0
 
@@ -19,7 +22,7 @@ export function CheckIn({ data, done }: { data: Data; done: () => void }) {
     for (const a of data.accounts) {
       const v = real[a.id]
       if (!v) continue
-      const diff = (Number(v.replace(/\D/g, '')) || 0) - (acc.get(a.id) ?? 0)
+      const diff = (Number(v.replace(/\D/g, '')) || 0) - shown(a.id)
       if (diff) await db.txs.add({ id: uid(), date: now, type: 'adjust', amount: diff, status: 'done', source: 'manual', accountId: a.id, note: 'Weekly check-in' })
     }
     await setSetting('lastCheckin', now)
@@ -39,7 +42,7 @@ export function CheckIn({ data, done }: { data: Data; done: () => void }) {
       <p className="muted" style={{ fontSize: 14 }}>Type what each app shows. Leave empty if it matches.</p>
       {data.accounts.map((a) => (
         <label key={a.id} className="between">
-          <span>{a.emoji} {a.name}<br /><span className="dim num" style={{ fontSize: 13 }}>here: {fmt(acc.get(a.id) ?? 0)}</span></span>
+          <span>{a.emoji} {a.name}<br /><span className="dim num" style={{ fontSize: 13 }}>here: {fmt(shown(a.id))}{a.id === budgetId ? ' on the main card' : ''}</span></span>
           <input className="input num" inputMode="numeric" style={{ width: 130, height: 42 }} placeholder="In bank" value={real[a.id] ?? ''} onChange={(e) => setReal({ ...real, [a.id]: e.target.value })} />
         </label>
       ))}

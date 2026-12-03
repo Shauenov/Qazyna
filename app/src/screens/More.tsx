@@ -31,9 +31,10 @@ export default function More({ data }: { data: Data }) {
 
       <section className="section card">
         <h2>Accounts</h2>
-        <p className="muted" style={{ fontSize: 14, margin: '6px 0 10px' }}>Tap a name to rename it. Type what your bank app shows to correct a balance.</p>
+        <p className="muted" style={{ fontSize: 14, margin: '6px 0 10px' }}>Tap a name to rename it. Type what your bank app shows to correct a balance. For the envelope account, type the main card: what isn't in a sub-account.</p>
         <AccountEditor data={data} />
-        <div className="between" style={{ marginTop: 10 }}><span className="muted">In accounts / in envelopes</span><span className="num">{fmt(totalAcc)} / {fmt(totalEnv)}</span></div>
+        <div className="between" style={{ marginTop: 10 }}><span className="muted">All accounts</span><span className="num">{fmt(totalAcc)}</span></div>
+        <div className="between"><span className="muted">of it in envelopes</span><span className="num">{fmt(totalEnv)}</span></div>
       </section>
 
       <section className="section card">

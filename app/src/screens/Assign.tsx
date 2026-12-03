@@ -2,7 +2,7 @@ import { motion, type PanInfo } from 'framer-motion'
 import { useRef, useState, type CSSProperties } from 'react'
 import { db, uid, type Envelope } from '../db'
 import { allocate } from '../budget'
-import { accountBalances, envelopeBalances, fmt, planOf, unassignedOf } from '../logic'
+import { accountBalances, budgetSplit, envelopeBalances, fmt, planOf } from '../logic'
 import { AmountPad, Sheet, useToast, type Data } from '../ui'
 
 const COIN = 'coin'
@@ -23,7 +23,9 @@ export default function Assign({ data }: { data: Data }) {
   const toast = useToast()
   const bal = envelopeBalances(data.txs)
   const acc = accountBalances(data.allAccounts, data.txs)
-  const free = unassignedOf(data.allAccounts, data.txs, acc, bal)
+  const home = data.allAccounts.find((a) => a.id === data.prefs.budgetAccount)
+  const { free, total, inEnvelopes } = budgetSplit(data.allAccounts, data.txs, data.prefs.budgetAccount, acc, bal)
+  const others = data.accounts.filter((a) => a.id !== data.prefs.budgetAccount && acc.get(a.id))
   const [hover, setHover] = useState<string | null>(null)
   const [dragging, setDragging] = useState<string | null>(null)
   const [move, setMove] = useState<Move | null>(null)
@@ -58,19 +60,20 @@ export default function Assign({ data }: { data: Data }) {
         <a className="link" href="#/">Done</a>
       </div>
       <p className="muted" style={{ fontSize: 14, margin: '6px 0 0' }}>
-        Drag the coin onto an envelope. Drag an envelope's icon onto another to move money, or back onto the coin to free it. Or just tap an envelope.
+        Your envelopes live inside {home?.name ?? 'your budget account'}, like its sub-accounts. Drag the coin onto an envelope to move free money into it; drag an envelope's icon onto another, or back onto the coin. Or just tap an envelope.
       </p>
 
       <div className={`coin-zone${hover === COIN ? ' hot' : ''}`} data-drop={COIN}>
         <motion.div className={`coin${free <= 0 ? ' empty' : ''}`} {...(free > 0 ? dragProps(COIN) : {})} aria-label={`${fmt(free)} not in any envelope. Drag onto an envelope.`} role="button">
-          <span className="coin-label">To assign</span>
+          <span className="coin-label">Free on {home?.name ?? 'account'}</span>
           <span className="coin-amount num">{fmt(free)}</span>
         </motion.div>
         <div className="coin-accounts">
-          {data.accounts.filter((a) => acc.get(a.id)).map((a) => <span key={a.id}>{a.emoji} {fmt(acc.get(a.id) ?? 0)}</span>)}
+          <span>{home?.emoji} {home?.name} total {fmt(total)}</span><span>✉️ in envelopes {fmt(inEnvelopes)}</span>
         </div>
+        {others.length > 0 && <p className="dim" style={{ fontSize: 12, margin: 0, textAlign: 'center' }}>{others.map((a) => `${a.name} ${fmt(acc.get(a.id) ?? 0)}`).join(' · ')} stay separate. Transfer to {home?.name} to distribute them.</p>}
         {free > 0 && <button className="btn small ghost" onClick={() => setPlan(true)}>Fill by plan</button>}
-        {free < 0 && <p className="dim" style={{ fontSize: 13, margin: 0 }}>Envelopes hold more than your accounts. Drag money from an envelope onto the coin, or fix balances in Settings.</p>}
+        {free < 0 && <p className="dim" style={{ fontSize: 13, margin: 0 }}>Envelopes hold more than {home?.name} has. Drag money from an envelope onto the coin, or fix balances in Settings.</p>}
       </div>
 
       {groups.filter(([, list]) => list.length).map(([title, list]) => (
@@ -113,7 +116,7 @@ export default function Assign({ data }: { data: Data }) {
   )
 }
 
-const nameOf = (id: string, data: Data) => (id === COIN ? 'Unassigned' : data.envs.find((e) => e.id === id)?.name ?? '?')
+const nameOf = (id: string, data: Data) => (id === COIN ? `Free on ${data.allAccounts.find((a) => a.id === data.prefs.budgetAccount)?.name ?? 'account'}` : data.envs.find((e) => e.id === id)?.name ?? '?')
 const title = (m: Move, data: Data) => `${nameOf(m.from, data)} → ${nameOf(m.to, data)}`
 
 function AmountForm({ data, move, free, bal, done }: { data: Data; move: Move; free: number; bal: Map<string, number>; done: (msg?: string) => void }) {
@@ -133,8 +136,8 @@ function AmountForm({ data, move, free, bal, done }: { data: Data; move: Move; f
     if (busy.current || amount <= 0 || amount > available) return
     busy.current = true
     const base = { id: uid(), date: new Date().toISOString(), status: 'done' as const, source: 'manual' as const }
-    if (move.from === COIN) await db.txs.add({ ...base, type: 'assign', amount, envelopeId: move.to })
-    else if (move.to === COIN) await db.txs.add({ ...base, type: 'assign', amount: -amount, envelopeId: move.from })
+    if (move.from === COIN) await db.txs.add({ ...base, type: 'assign', amount, envelopeId: move.to, accountId: data.prefs.budgetAccount })
+    else if (move.to === COIN) await db.txs.add({ ...base, type: 'assign', amount: -amount, envelopeId: move.from, accountId: data.prefs.budgetAccount })
     else await db.txs.add({ ...base, type: 'move', amount, envelopeId: move.from, toEnvelopeId: move.to })
     navigator.vibrate?.([10, 40, 10])
     done(`${fmt(amount)} → ${nameOf(move.to, data)}`)
@@ -176,7 +179,7 @@ function PlanFill({ data, free, bal, done }: { data: Data; free: number; bal: Ma
       <div className="between"><span style={{ color: rest < 0 ? 'var(--warn)' : undefined }}>{rest === 0 ? 'Every tenge has a job' : rest > 0 ? 'Left unassigned' : 'Over by'}</span><span className="num">{fmt(Math.abs(rest))}</span></div>
       <button className="btn wide" disabled={rest < 0 || used <= 0} onClick={async () => {
         const date = new Date().toISOString()
-        await db.txs.bulkAdd(Object.entries(alloc).filter(([, v]) => v > 0).map(([envelopeId, amount]) => ({ id: uid(), date, type: 'assign' as const, amount, envelopeId, status: 'done' as const, source: 'manual' as const })))
+        await db.txs.bulkAdd(Object.entries(alloc).filter(([, v]) => v > 0).map(([envelopeId, amount]) => ({ id: uid(), date, type: 'assign' as const, amount, envelopeId, accountId: data.prefs.budgetAccount, status: 'done' as const, source: 'manual' as const })))
         done(`${fmt(used)} assigned`)
       }}>Assign {fmt(used)}</button>
     </div>
