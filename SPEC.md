@@ -71,4 +71,4 @@ Enter current balances (BCC sectors, Kaspi, Cash) + import 2–3 months of Kaspi
 1. **Core** ✅: data model, onboarding, envelopes, Distribute, manual add, Inbox with swipes, transfers/borrowed, Class Fund + report, Safe-to-spend home, backup, PWA install, design system.
 2. **Automation**: notification intake (needs real notification samples), Kaspi PDF import (needs sample), merchant rules.
 3. **Planning** ✅: Class Events, Goals, Subscriptions (with detection), Wishlist, Debts, Weekly Check-in, Inbox streak. Navigation: Home · Inbox · + · Class · Plan; settings behind the gear on Home.
-4. **Fun**: Monthly Wrapped, streaks, badges, no-spend calendar, advice engine polish, Gemini.
+4. **Fun** ✅: Monthly Wrapped (story slides; offered on Home for a week after payday, current period from Plan), 13 badges with unlock toasts, no-spend calendar in Plan. Gemini month review still open.

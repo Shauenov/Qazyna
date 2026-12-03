@@ -2,6 +2,7 @@ import { useState, type CSSProperties } from 'react'
 import { CheckIn } from '../checkin'
 import { advise, envelopeBalances, fmt, fmtDate, period, safeToSpendToday } from '../logic'
 import { checkinDue, planAdvice, streak } from '../plan'
+import { setSetting } from '../db'
 import { useSheets } from '../sheets'
 import { Capsule, IconSettings, Sheet, TxRow, type Data } from '../ui'
 
@@ -18,6 +19,10 @@ export default function Home({ data }: { data: Data }) {
   const st = streak(data.settings.streakDays as string[] | undefined)
   const [checkin, setCheckin] = useState(false)
   const due = checkinDue(data.settings.lastCheckin as string | undefined)
+  // Wrapped of the period that just ended: offered for a week after payday, once there's history before it
+  const showWrapped = data.settings.wrappedSeen !== p.start.toISOString()
+    && Date.now() - p.start.getTime() < 7 * 86_400_000
+    && data.txs.some((t) => t.type === 'expense' && new Date(t.date) < p.start)
   const pendingIncome = data.txs.find((t) => t.type === 'income' && t.status === 'inbox' && t.incomeKind === 'stipend')
   const recent = data.txs.filter((t) => t.status === 'done' && t.type !== 'opening').slice(0, 6)
   const hour = new Date().getHours()
@@ -43,6 +48,14 @@ export default function Home({ data }: { data: Data }) {
         <div className="daybar" role="progressbar" aria-label="Period progress" aria-valuenow={Math.round(p.elapsed * 100)}><i style={{ width: `${p.elapsed * 100}%` }} /></div>
       </section>
 
+      {showWrapped && (
+        <div className="card section wrapped-card">
+          <div className="between">
+            <div><h3>Your last period, wrapped</h3><p className="muted" style={{ margin: '4px 0 0', fontSize: 14 }}>Where the money went, your records and new badges.</p></div>
+            <a className="btn small" href="#/wrapped" onClick={() => setSetting('wrappedSeen', p.start.toISOString())}>Watch</a>
+          </div>
+        </div>
+      )}
       {due && (
         <div className="card section checkin-card">
           <div className="between">

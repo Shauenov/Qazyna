@@ -3,6 +3,7 @@ import { db, uid, type Debt, type Envelope } from '../db'
 import { envelopeBalances, fmt, fmtDate } from '../logic'
 import { COOLING_HOURS, daysUntil, detectSubs, goalForecast, nextCharge } from '../plan'
 import { useSheets } from '../sheets'
+import { BADGES, dailySpend, earnedBadges, noSpendDays } from '../stats'
 import { EnvelopeChips, Sheet, useToast, type Data } from '../ui'
 
 type Form = 'goal' | 'wish' | 'debt' | 'sub' | null
@@ -17,10 +18,16 @@ export default function Plan({ data }: { data: Data }) {
   return (
     <>
       <h1>Plan</h1>
+      <a className="card wrapped-card section-link" href="#/wrapped?which=current">
+        <span><strong>This period so far</strong><br /><span className="muted" style={{ fontSize: 14 }}>Your spending story, slide by slide</span></span>
+        <span aria-hidden style={{ fontSize: 26 }}>✨</span>
+      </a>
       <Goals data={data} goals={goals} bal={bal} onNew={() => setForm('goal')} />
+      <Calendar data={data} />
       <Wishlist data={data} onNew={() => setForm('wish')} />
       <Subscriptions data={data} onNew={() => setForm('sub')} />
       <Debts data={data} onNew={() => setForm('debt')} />
+      <Badges data={data} />
       <Sheet open={!!form} onClose={() => setForm(null)} title={{ goal: 'New goal', wish: 'Add to wishlist', debt: 'New debt', sub: 'New subscription' }[form ?? 'goal']}>
         {form === 'goal' && <GoalForm data={data} done={() => setForm(null)} />}
         {form === 'wish' && <WishForm data={data} done={() => setForm(null)} />}
@@ -274,5 +281,60 @@ function DebtForm({ done }: { done: () => void }) {
         toast('Debt saved'); done()
       }}>Save debt</button>
     </div>
+  )
+}
+
+/* ---------- no-spend calendar ---------- */
+
+function Calendar({ data }: { data: Data }) {
+  const now = new Date()
+  const from = new Date(now.getFullYear(), now.getMonth(), 1)
+  const to = new Date(now.getFullYear(), now.getMonth() + 1, 1)
+  const spend = dailySpend(data.txs, from, to)
+  const ns = noSpendDays(data.txs, from, to)
+  const dailyPlan = data.envs.filter((e) => e.daily).reduce((s, e) => s + e.plan, 0) / 30 || 1000
+  const first = data.txs.reduce((min, t) => Math.min(min, new Date(t.date).getTime()), Infinity)
+  const lead = (from.getDay() + 6) % 7 // Monday first
+  const days = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
+  const cells = []
+  for (let k = 0; k < lead; k++) cells.push(<div key={`p${k}`} className="d pre" />)
+  for (let day = 1; day <= days; day++) {
+    const d = new Date(now.getFullYear(), now.getMonth(), day)
+    const v = spend.get(d.toDateString()) ?? 0
+    const isToday = d.toDateString() === now.toDateString()
+    const future = d > now && !isToday
+    const untracked = d.getTime() + 86_400_000 <= first
+    const cls = future || untracked ? 'future' : v === 0 ? (isToday ? '' : 'zero') : v <= dailyPlan ? 'l1' : v <= dailyPlan * 2 ? 'l2' : 'l3'
+    cells.push(<div key={day} className={`d ${cls}${isToday ? ' today' : ''}`} title={v ? fmt(v) : 'No spending'} aria-label={`${day}: ${future ? 'upcoming' : v ? fmt(v) : 'no spending'}`}>{day}</div>)
+  }
+  return (
+    <section className="section">
+      <div className="between"><h2>{now.toLocaleDateString('en-GB', { month: 'long' })}</h2><span className="muted" style={{ fontSize: 14 }}>{ns.days} no-spend {ns.days === 1 ? 'day' : 'days'}{ns.current >= 2 ? ` · ${ns.current} in a row` : ''}</span></div>
+      <div className="cal">
+        {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((x, k) => <div key={k} className="dow" aria-hidden>{x}</div>)}
+        {cells}
+      </div>
+      <p className="dim" style={{ fontSize: 13, margin: '10px 0 0' }}>Green days cost you nothing. Darker pink means a bigger day. Class spending doesn't count.</p>
+    </section>
+  )
+}
+
+/* ---------- badges ---------- */
+
+function Badges({ data }: { data: Data }) {
+  const toast = useToast()
+  const earned = earnedBadges(data)
+  const n = BADGES.filter((b) => earned[b.id]).length
+  return (
+    <section className="section">
+      <div className="between"><h2>Badges</h2><span className="muted num" style={{ fontSize: 14 }}>{n} / {BADGES.length}</span></div>
+      <div className="badges">
+        {BADGES.map((b) => (
+          <button key={b.id} className={`badge-tile${earned[b.id] ? '' : ' locked'}`} onClick={() => toast(earned[b.id] ? `${b.name}: unlocked ${fmtDate(earned[b.id])}` : b.hint)} aria-label={`${b.name}. ${earned[b.id] ? 'Unlocked' : b.hint}`}>
+            <span aria-hidden>{b.emoji}</span>{b.name}
+          </button>
+        ))}
+      </div>
+    </section>
   )
 }

@@ -7,6 +7,8 @@ import Home from './screens/Home'
 import Inbox from './screens/Inbox'
 import More from './screens/More'
 import Plan from './screens/Plan'
+import Wrapped from './screens/Wrapped'
+import { BADGES, earnedBadges } from './stats'
 import Onboarding from './screens/Onboarding'
 import { SheetsHost, useSheets } from './sheets'
 import { todayKey } from './plan'
@@ -15,8 +17,8 @@ import { IconClass, IconHome, IconInbox, IconPlan, IconPlus, ToastHost, useData,
 // one notification URL must create one transaction, even if effects re-run
 const handledIntakes = new Set<string>()
 
-type Route = 'home' | 'inbox' | 'class' | 'plan' | 'more'
-const routeOf = (h: string): Route => (['inbox', 'class', 'plan', 'more'].find((r) => h.startsWith(`#/${r}`)) as Route) ?? 'home'
+type Route = 'home' | 'inbox' | 'class' | 'plan' | 'more' | 'wrapped'
+const routeOf = (h: string): Route => (['inbox', 'class', 'plan', 'more', 'wrapped'].find((r) => h.startsWith(`#/${r}`)) as Route) ?? 'home'
 
 export default function App() {
   const [ready, setReady] = useState(false)
@@ -57,7 +59,17 @@ function Shell({ data }: { data: Data }) {
   }, [hash, openAdd, toast])
 
   const inbox = data.txs.filter((t) => t.status === 'inbox').length
-  const Screen = { home: Home, inbox: Inbox, class: ClassFund, plan: Plan, more: More }[route]
+  const Screen = { home: Home, inbox: Inbox, class: ClassFund, plan: Plan, more: More, wrapped: Home }[route]
+
+  // badges: unlock once, celebrate with a toast
+  const earned = earnedBadges(data)
+  useEffect(() => {
+    const fresh = BADGES.filter((b) => !earned[b.id] && b.test(data))
+    if (!fresh.length) return
+    const now = new Date().toISOString()
+    setSetting('badges', { ...earned, ...Object.fromEntries(fresh.map((b) => [b.id, now])) })
+    toast(`${fresh[0].emoji} Badge unlocked: ${fresh[0].name}${fresh.length > 1 ? ` +${fresh.length - 1}` : ''}`)
+  }, [data, earned, toast])
 
   // streak: a day counts once the Inbox is empty while you're in the app
   const days = (data.settings.streakDays as string[] | undefined) ?? []
@@ -65,6 +77,8 @@ function Shell({ data }: { data: Data }) {
     const k = todayKey()
     if (inbox === 0 && !days.includes(k)) setSetting('streakDays', [...days.slice(-400), k])
   }, [inbox, days])
+
+  if (route === 'wrapped') return <Wrapped data={data} />
 
   return (
     <>
