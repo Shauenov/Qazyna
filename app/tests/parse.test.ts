@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { parseNotification, parseStatementLine } from '../src/parse.ts'
+import { parseNotification, parseStatement, parseStatementLine } from '../src/parse.ts'
 
 const cases: [string, string, Partial<ReturnType<typeof parseNotification>>][] = [
   // real sample from the user's phone (multi-line)
@@ -28,4 +28,20 @@ assert.equal(s2.direction, 'in'); assert.equal(s2.fromOtherBank, true)
 const s3 = parseStatementLine('15.11.2025 - 1 000,00 ₸ Переводы Айдар С.')!
 assert.equal(s3.kind, 'transfer'); assert.equal(s3.detail, 'Айдар С.')
 assert.equal(parseStatementLine('Дата Сумма Операция Детали'), null)
+
+// real layout: own money from BCC shows up as "<First> <S>., Bank CenterCredit"
+const header = ['Иванов Номер карты: *0000', 'Ерлан Сергеевич Номер счета: KZ00', 'Доступно на 15.05.26: + 1 000,00 ₸']
+const rows = parseStatement([...header,
+  '12.05.26 + 25 000,00 ₸ Пополнение Ерлан И., Bank CenterCredit',
+  '12.05.26 + 4 000,00 ₸ Пополнение Дана К., Bank CenterCredit',
+  '13.05.26 - 150,00 ₸ Покупка Билет TulparCard. Оплата проезда',
+  '11.05.26 - 1 200,00 ₸ Перевод Тимур А.',
+  '10.05.26 - 99,00 ₸ Разное Комиссия',
+])
+assert.equal(rows.length, 5)
+assert.equal(rows[0].fromOtherBank, true, 'own BCC top-up')
+assert.equal(rows[1].fromOtherBank, undefined, 'someone else from BCC is income')
+assert.equal(rows[2].detail, 'Билет TulparCard. Оплата проезда')
+assert.equal(rows[3].kind, 'transfer')
+assert.equal(rows[4].direction, 'out')
 console.log('parse tests passed')

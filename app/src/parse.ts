@@ -72,9 +72,12 @@ export function parseNotification(text: string, title = ''): Parsed | null {
 }
 
 /* ---------- Kaspi Gold statement (PDF → text lines) ----------
- * Statement rows look like:  "01.12.25  - 2 350,00 ₸  Покупка  MAGNUM CASH&CARRY"
- *                            "28.11.25  + 120 000,00 ₸  Пополнение  С карты другого банка"
- * Text extraction may split a row into pieces; rows are re-joined by the caller per line.
+ * Layout checked against a real Kaspi Gold statement: header, a summary, then a table
+ *   "Дата  Сумма  Операция  Детали"
+ *   "14.05.26  + 7 500,00 ₸  Пополнение  Аружан С."
+ *   "13.05.26  - 150,00 ₸  Покупка  Билет TulparCard. Оплата проезда"
+ *   "12.05.26  + 25 000,00 ₸  Пополнение  Ерлан Б., Bank CenterCredit"   ← own money from BCC
+ * The owner's name is in the header: surname before "Номер карты:", given names before "Номер счета:".
  */
 
 export interface StatementRow {
@@ -87,9 +90,27 @@ export interface StatementRow {
   fromOtherBank?: boolean
 }
 
-const ROW = new RegExp(String.raw`^(\d{2})\.(\d{2})\.(\d{2,4})\s+([+\-−–])\s*` + AMOUNT + String.raw`\s+(\S+)\s*(.*)$`, 'i')
+export interface StatementOwner { first: string; surnameInitial: string }
 
-export function parseStatementLine(line: string): StatementRow | null {
+const ROW = new RegExp(String.raw`^(\d{2})\.(\d{2})\.(\d{2,4})\s+([+\-−–])\s*` + AMOUNT + String.raw`\s+(\S+)\s*(.*)$`, 'i')
+const BCC = /bank\s*center\s*credit|центркредит|\bbcc\b/i
+const OTHER_BANK = /с карты другого банка|из другого банка/i
+
+/** Header "<Surname> … Номер карты:" + "<Given> <Patronymic> … Номер счета:" → first name + surname initial. */
+export function statementOwner(lines: string[]): StatementOwner | undefined {
+  const surname = lines.find((l) => /номер карты/i.test(l))?.split(/номер карты/i)[0].trim().split(' ').pop()
+  const given = lines.find((l) => /номер счета/i.test(l))?.split(/номер счета/i)[0].trim().split(' ')[0]
+  return surname && given ? { first: given, surnameInitial: surname[0] } : undefined
+}
+
+/** "Ерлан Б., Bank CenterCredit" belongs to the owner when name and initial match. */
+const isOwner = (detail: string, owner?: StatementOwner) => {
+  if (!owner) return true
+  const name = detail.split(',')[0].trim().toLowerCase()
+  return name.startsWith(owner.first.toLowerCase()) && name.includes(`${owner.surnameInitial.toLowerCase()}.`)
+}
+
+export function parseStatementLine(line: string, owner?: StatementOwner): StatementRow | null {
   const m = line.replace(/\s+/g, ' ').trim().match(ROW)
   if (!m) return null
   const [, dd, mm, yy, sign, int, frac, operation, rest] = m
@@ -98,12 +119,14 @@ export function parseStatementLine(line: string): StatementRow | null {
   const direction = sign === '+' ? 'in' : 'out'
   const { kind } = kindOf(operation)
   const detail = rest.trim()
+  const fromOtherBank = direction === 'in' && (OTHER_BANK.test(detail) || (BCC.test(detail) && isOwner(detail, owner)))
   return {
-    date, amount: Math.round(toNumber(int, frac)), direction, kind: direction === 'in' && kind !== 'topup' ? 'topup' : kind,
-    operation, detail, fromOtherBank: direction === 'in' && /с карты другого банка|из другого банка/i.test(detail) ? true : undefined,
+    date, amount: Math.round(toNumber(int, frac)), direction, kind: direction === 'in' ? 'topup' : kind,
+    operation, detail, fromOtherBank: fromOtherBank || undefined,
   }
 }
 
 export function parseStatement(lines: string[]): StatementRow[] {
-  return lines.map(parseStatementLine).filter((r): r is StatementRow => !!r)
+  const owner = statementOwner(lines)
+  return lines.map((l) => parseStatementLine(l, owner)).filter((r): r is StatementRow => !!r)
 }

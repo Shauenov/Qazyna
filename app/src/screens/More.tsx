@@ -93,7 +93,7 @@ export default function More({ data }: { data: Data }) {
           try {
             const { importKaspiStatement } = await import('../statement')
             const r = await importKaspiStatement(f)
-            setReport(`${r.rows} operations from ${fmtDate(r.from!)} to ${fmtDate(r.to!)}: ${r.added} new (${r.autoSorted} sorted automatically, ${r.transfers} BCC → Kaspi transfers), ${r.duplicates} already here.`)
+            setReport(`${r.rows} operations from ${fmtDate(r.from!)} to ${fmtDate(r.to!)}. Added ${r.added}: ${r.added - r.autoSorted - r.transfers} to sort in Inbox, ${r.autoSorted} sorted automatically, ${r.transfers} BCC → Kaspi transfers. ${r.duplicates} were already here${r.older ? `, ${r.older} are from before you started Qazyna and were skipped` : ''}.`)
           } catch (err) { setReport((err as Error).message) } finally { setBusy(false) }
         }} />
         {report && <p className="muted" role="status" style={{ fontSize: 14, margin: '10px 0 0' }}>{report}</p>}

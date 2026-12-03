@@ -21,6 +21,7 @@ export default function Onboarding({ data }: { data: Data }) {
       for (const e of data.envs) if (num(env[e.id])) await db.txs.add({ id: uid(), date, type: 'opening', amount: num(env[e.id]), status: 'done', source: 'manual', envelopeId: e.id })
       if (payday) await setSetting('periodStart', new Date(payday + 'T09:00').toISOString())
       await setSetting('onboarded', true)
+      await setSetting('trackingStart', date)
     })
   }
 

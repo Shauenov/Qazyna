@@ -1,4 +1,4 @@
-import { db, uid, type Tx } from './db'
+import { db, getSetting, uid, type Tx } from './db'
 import { applyRule, suggestFor } from './logic'
 import { parseStatement, type StatementRow } from './parse'
 
@@ -25,7 +25,7 @@ export async function pdfLines(file: File): Promise<string[]> {
   return lines
 }
 
-export interface ImportResult { rows: number; added: number; duplicates: number; transfers: number; autoSorted: number; from?: string; to?: string }
+export interface ImportResult { rows: number; added: number; duplicates: number; transfers: number; autoSorted: number; older: number; from?: string; to?: string }
 
 const sameDay = (a: string, b: string) => new Date(a).toDateString() === new Date(b).toDateString()
 
@@ -33,9 +33,12 @@ const sameDay = (a: string, b: string) => new Date(a).toDateString() === new Dat
 export async function importRows(rows: StatementRow[]): Promise<ImportResult> {
   const existing = await db.txs.toArray()
   const used = new Set<string>()
-  const res: ImportResult = { rows: rows.length, added: 0, duplicates: 0, transfers: 0, autoSorted: 0 }
+  const res: ImportResult = { rows: rows.length, added: 0, duplicates: 0, transfers: 0, autoSorted: 0, older: 0 }
   const fresh: Tx[] = []
+  // starting balances already include everything before tracking began — importing it would count it twice
+  const start = await trackingStart(existing)
   for (const r of rows) {
+    if (start && new Date(r.date) < start) { res.older++; continue }
     const type = r.fromOtherBank ? 'transfer' : r.direction === 'in' ? 'income' : 'expense'
     const twin = existing.find((t) => !used.has(t.id) && t.amount === r.amount && sameDay(t.date, r.date)
       && (t.type === type || (type === 'transfer' && t.type === 'income'))
@@ -55,6 +58,15 @@ export async function importRows(rows: StatementRow[]): Promise<ImportResult> {
   const dates = rows.map((r) => r.date).sort()
   res.from = dates[0]; res.to = dates[dates.length - 1]
   return res
+}
+
+/** Day the user entered starting balances (saved at onboarding; older installs: first recorded transaction). */
+async function trackingStart(existing: Tx[]) {
+  const saved = await getSetting<string | null>('trackingStart', null)
+  const first = saved ?? existing.reduce<string | null>((min, t) => (!min || t.date < min ? t.date : min), null)
+  if (!first) return null
+  const d = new Date(first)
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate())
 }
 
 export async function importKaspiStatement(file: File): Promise<ImportResult> {
