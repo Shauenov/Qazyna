@@ -1,12 +1,11 @@
 import { useRef, useState } from 'react'
 import { db, uid, setSetting } from '../db'
 import { accountBalances, envelopeBalances, exportBackup, fmt, fmtDate, importBackup, intakeFromHash } from '../logic'
-import { useSheets } from '../sheets'
+import { EnvelopeEditor } from '../envelopes'
 import { useToast, type Data } from '../ui'
 
 export default function More({ data }: { data: Data }) {
   const toast = useToast()
-  const { openEnvelope } = useSheets()
   const acc = accountBalances(data.accounts, data.txs)
   const env = envelopeBalances(data.txs)
   const totalAcc = [...acc.values()].reduce((s, v) => s + v, 0)
@@ -52,14 +51,9 @@ export default function More({ data }: { data: Data }) {
       </section>
 
       <section className="section card">
-        <h2>Envelope plans</h2>
-        <p className="muted" style={{ fontSize: 14, margin: '6px 0 10px' }}>Tap an envelope to change its plan.</p>
-        {data.envs.map((e) => (
-          <button key={e.id} className="between" style={{ width: '100%', padding: '8px 0' }} onClick={() => openEnvelope(e.id)}>
-            <span>{e.emoji} {e.name}</span><span className="num muted" style={{ fontSize: 14 }}>{e.owner === 'class' ? `${e.plan}%` : fmt(e.plan)}</span>
-          </button>
-        ))}
-        <div className="between" style={{ marginTop: 6 }}><span className="muted">Personal plan total</span><span className="num">{fmt(data.envs.filter((e) => e.owner === 'me').reduce((s, e) => s + e.plan, 0))}</span></div>
+        <h2>Envelopes</h2>
+        <p className="muted" style={{ fontSize: 14, margin: '6px 0 10px' }}>Tap to edit name, icon, colour and plan. Drag the handle to change the order on Home.</p>
+        <EnvelopeEditor data={data} />
       </section>
 
       <section className="section card">

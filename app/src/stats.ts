@@ -7,7 +7,7 @@ const DAY = 86_400_000
 const dayKey = (d: Date) => d.toDateString()
 
 /** Personal spending only (class money is not "your" spending). */
-const personal = (t: Tx) => t.type === 'expense' && t.status === 'done' && !t.envelopeId?.startsWith('class-')
+const personal = (t: Tx) => t.type === 'expense' && t.status === 'done' && !t.passthrough && !t.envelopeId?.startsWith('class-')
 
 /* ---------- calendar ---------- */
 

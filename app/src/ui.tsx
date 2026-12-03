@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, motion, useDragControls } from 'framer-motion'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { createContext, useCallback, useContext, useState, type CSSProperties, type ReactNode } from 'react'
 import { db, CLASS_KINDS, type Envelope, type Tx, type Account } from './db'
@@ -7,7 +7,7 @@ import { fmt, fmtDate, fmtTime } from './logic'
 /* ---------- data ---------- */
 
 export function useData() {
-  const envs = useLiveQuery(() => db.envelopes.orderBy('order').toArray(), [])
+  const allEnvs = useLiveQuery(() => db.envelopes.orderBy('order').toArray(), [])
   const accounts = useLiveQuery(() => db.accounts.orderBy('order').toArray(), [])
   const txs = useLiveQuery(() => db.txs.orderBy('date').reverse().toArray(), [])
   const settings = useLiveQuery(() => db.settings.toArray(), [])
@@ -15,9 +15,12 @@ export function useData() {
   const debts = useLiveQuery(() => db.debts.toArray(), [])
   const subs = useLiveQuery(() => db.subs.toArray(), [])
   const events = useLiveQuery(() => db.events.orderBy('date').toArray(), [])
-  if (!envs || !accounts || !txs || !settings || !wishes || !debts || !subs || !events) return null
+  const students = useLiveQuery(() => db.students.orderBy('name').toArray(), [])
+  const ideas = useLiveQuery(() => db.ideas.toArray(), [])
+  if (!allEnvs || !accounts || !txs || !settings || !wishes || !debts || !subs || !events || !students || !ideas) return null
   const s = Object.fromEntries(settings.map((x) => [x.key, x.value])) as Record<string, unknown>
-  return { envs, accounts, txs, settings: s, wishes, debts, subs, events }
+  // envs = active envelopes for lists and pickers; allEnvs also resolves names in history
+  return { envs: allEnvs.filter((e) => !e.archived), allEnvs, accounts, txs, settings: s, wishes, debts, subs, events, students, ideas }
 }
 export type Data = NonNullable<ReturnType<typeof useData>>
 
@@ -49,6 +52,8 @@ export function ToastHost({ children }: { children: ReactNode }) {
 /* ---------- sheet ---------- */
 
 export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title?: string; children: ReactNode }) {
+  // drag to close only from the grab bar, so lists inside the sheet can scroll and be reordered
+  const controls = useDragControls()
   return (
     <AnimatePresence>
       {open && (
@@ -64,11 +69,13 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
             exit={{ y: '100%' }}
             transition={{ type: 'spring', damping: 30, stiffness: 320 }}
             drag="y"
+            dragListener={false}
+            dragControls={controls}
             dragConstraints={{ top: 0, bottom: 0 }}
             dragElastic={{ top: 0, bottom: 0.6 }}
             onDragEnd={(_, i) => { if (i.offset.y > 120 || i.velocity.y > 600) onClose() }}
           >
-            <div className="grab" />
+            <div className="grab-zone" onPointerDown={(e) => controls.start(e)}><div className="grab" /></div>
             {title && <h2>{title}</h2>}
             {children}
           </motion.div>
@@ -80,12 +87,21 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
 
 /* ---------- capsule ---------- */
 
-export function Capsule({ env, balance, onClick }: { env: Envelope; balance: number; onClick?: () => void }) {
+export function Capsule({ env, balance, onClick, index = 0 }: { env: Envelope; balance: number; onClick?: () => void; index?: number }) {
   const ref = env.owner === 'class' ? Math.max(balance, 25000) : Math.max(env.plan, balance, 1)
   const level = balance <= 0 ? 0 : Math.min(1, balance / ref)
   const style = { '--c': env.color, '--c-top': env.color } as CSSProperties
   return (
-    <button className="capsule-btn" onClick={onClick} aria-label={`${env.name}, ${fmt(balance)}`}>
+    <motion.button
+      layout
+      className="capsule-btn"
+      onClick={onClick}
+      aria-label={`${env.name}, ${fmt(balance)}`}
+      initial={{ opacity: 0, y: 18, scale: 0.92 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ type: 'spring', damping: 18, stiffness: 220, delay: index * 0.05 }}
+      whileTap={{ scale: 0.93 }}
+    >
       <div className={`capsule${balance < 0 ? ' empty' : ''}`} style={style}>
         <motion.div className="liquid" initial={{ height: 0 }} animate={{ height: `${Math.max(level * 100, balance > 0 ? 6 : 0)}%` }} transition={{ type: 'spring', damping: 14, stiffness: 60 }}>
           {level > 0 && <div className="wave" />}
@@ -97,7 +113,7 @@ export function Capsule({ env, balance, onClick }: { env: Envelope; balance: num
         <div className={`capsule-val${balance < 0 ? ' neg' : ''}`}>{fmt(balance)}</div>
         <div className="capsule-name">{env.name}</div>
       </div>
-    </button>
+    </motion.button>
   )
 }
 
@@ -130,6 +146,7 @@ export function TxRow({ tx, envs, accounts, onClick }: { tx: Tx; envs: Envelope[
     sub = `Class · ${k?.label ?? ''}`
   }
   if (tx.family) sub = `${sub} · Family`
+  if (tx.passthrough) { sub = 'Passed through, not budget'; emoji = '↪️' }
   return (
     <button className="tx" onClick={onClick} style={{ '--c': c } as CSSProperties}>
       <div className="dot" aria-hidden>{emoji}</div>

@@ -4,7 +4,7 @@ import { envelopeBalances, fmt, learnRule, period, spentInPeriod, suggestFor } f
 import { AccountSeg, AmountPad, EnvelopeChips, KindChips, Sheet, TxRow, useToast, type Data } from './ui'
 
 export type AddMode = 'expense' | 'income' | 'move' | 'transfer'
-export interface AddOpts { mode?: AddMode; fromEnvelope?: string; toEnvelope?: string; owner?: 'me' | 'class'; eventId?: string; merchant?: string }
+export interface AddOpts { mode?: AddMode; fromEnvelope?: string; toEnvelope?: string; owner?: 'me' | 'class'; eventId?: string; merchant?: string; amount?: number }
 
 interface SheetsApi {
   openAdd: (o?: AddOpts) => void
@@ -50,7 +50,7 @@ export function SheetsHost({ data, children }: { data: Data; children: React.Rea
 function AddForm({ data, opts, done }: { data: Data; opts: AddOpts; done: (distributeTxId?: string) => void }) {
   const toast = useToast()
   const [mode, setMode] = useState<AddMode>(opts.mode ?? 'expense')
-  const [amount, setAmount] = useState(0)
+  const [amount, setAmount] = useState(opts.amount ?? 0)
   const [owner, setOwner] = useState<'me' | 'class'>(opts.owner ?? 'me')
   const [envelopeId, setEnvelopeId] = useState<string | undefined>(opts.fromEnvelope)
   const [toEnvelopeId, setToEnvelopeId] = useState<string | undefined>(opts.toEnvelope)
@@ -306,7 +306,7 @@ function EnvelopeView({ data, id, onMove, onTx }: { data: Data; id: string; onMo
       <button className="btn ghost wide" onClick={onMove}>Move money from {env.name}</button>
       <div>
         <h3 style={{ marginBottom: 6 }}>History</h3>
-        {hist.length ? hist.map((t) => <TxRow key={t.id} tx={t} envs={data.envs} accounts={data.accounts} onClick={() => onTx(t.id)} />) : <p className="empty-note">Nothing here yet.</p>}
+        {hist.length ? hist.map((t) => <TxRow key={t.id} tx={t} envs={data.allEnvs} accounts={data.accounts} onClick={() => onTx(t.id)} />) : <p className="empty-note">Nothing here yet.</p>}
       </div>
     </div>
   )
@@ -322,7 +322,7 @@ function TxView({ data, id, done, onDistribute }: { data: Data; id: string; done
   const mine = data.envs.filter((e) => e.owner === 'me')
   return (
     <div className="stack">
-      <TxRow tx={tx} envs={data.envs} accounts={data.accounts} />
+      <TxRow tx={tx} envs={data.allEnvs} accounts={data.accounts} />
       {tx.raw && <p className="dim" style={{ fontSize: 13, margin: 0 }}>Notification: {tx.raw}</p>}
       {tx.type === 'expense' && (
         <>

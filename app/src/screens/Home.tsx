@@ -1,5 +1,6 @@
 import { useState, type CSSProperties } from 'react'
 import { CheckIn } from '../checkin'
+import { EnvelopeEditor } from '../envelopes'
 import { advise, envelopeBalances, fmt, fmtDate, period, safeToSpendToday } from '../logic'
 import { checkinDue, planAdvice, streak } from '../plan'
 import { setSetting } from '../db'
@@ -18,6 +19,7 @@ export default function Home({ data }: { data: Data }) {
   const advice = [...advise(data.envs, data.accounts, data.txs, p), ...planAdvice(data, bal)].sort((a, b) => rank[a.tone] - rank[b.tone]).slice(0, 5)
   const st = streak(data.settings.streakDays as string[] | undefined)
   const [checkin, setCheckin] = useState(false)
+  const [editEnvs, setEditEnvs] = useState(false)
   const due = checkinDue(data.settings.lastCheckin as string | undefined)
   // Wrapped of the period that just ended: offered for a week after payday, once there's history before it
   const showWrapped = data.settings.wrappedSeen !== p.start.toISOString()
@@ -64,6 +66,9 @@ export default function Home({ data }: { data: Data }) {
           </div>
         </div>
       )}
+      <Sheet open={editEnvs} onClose={() => setEditEnvs(false)} title="Envelopes">
+        {editEnvs && <EnvelopeEditor data={data} />}
+      </Sheet>
       <Sheet open={checkin} onClose={() => setCheckin(false)} title="Weekly check-in">
         {checkin && <CheckIn data={data} done={() => setCheckin(false)} />}
       </Sheet>
@@ -78,9 +83,9 @@ export default function Home({ data }: { data: Data }) {
       )}
 
       <section className="section">
-        <div className="between"><h2>Envelopes</h2><button className="link" onClick={() => openAdd({ mode: 'move' })}>Move money</button></div>
+        <div className="between"><h2>Envelopes</h2><span className="row" style={{ gap: 16 }}><button className="link" onClick={() => setEditEnvs(true)}>Edit</button><button className="link" onClick={() => openAdd({ mode: 'move' })}>Move money</button></span></div>
         <div className="capsules">
-          {mine.map((e) => <Capsule key={e.id} env={e} balance={bal.get(e.id) ?? 0} onClick={() => openEnvelope(e.id)} />)}
+          {mine.map((e, i) => <Capsule key={e.id} index={i} env={e} balance={bal.get(e.id) ?? 0} onClick={() => openEnvelope(e.id)} />)}
         </div>
       </section>
 
@@ -104,7 +109,7 @@ export default function Home({ data }: { data: Data }) {
       <section className="section">
         <div className="between"><h2>Recent</h2></div>
         {recent.length
-          ? recent.map((t) => <TxRow key={t.id} tx={t} envs={data.envs} accounts={data.accounts} onClick={() => openTx(t.id)} />)
+          ? recent.map((t) => <TxRow key={t.id} tx={t} envs={data.allEnvs} accounts={data.accounts} onClick={() => openTx(t.id)} />)
           : <p className="empty-note">No spending yet. Tap + to add your first expense.</p>}
       </section>
     </>

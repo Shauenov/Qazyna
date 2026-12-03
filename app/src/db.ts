@@ -27,6 +27,8 @@ export interface Envelope {
   goal?: boolean
   target?: number
   deadline?: string
+  /** hidden from lists; history still shows its name */
+  archived?: boolean
 }
 
 export type TxType = 'expense' | 'income' | 'transfer' | 'move' | 'opening' | 'adjust'
@@ -65,6 +67,24 @@ export interface Tx {
   /** class event this payment or contribution belongs to */
   eventId?: string
   subId?: string
+  /** money that only passed through (received, then sent on) — not budget, not stats */
+  passthrough?: boolean
+}
+
+export interface Student {
+  id: string
+  name: string
+  /** 'MM-DD' */
+  birthday?: string
+}
+
+export interface ClassIdea {
+  id: string
+  name: string
+  emoji: string
+  cost: number
+  createdAt: string
+  doneAt?: string
 }
 
 export interface Wish {
@@ -107,6 +127,8 @@ export interface ClassEvent {
   /** how much the class fund covers; the rest comes from students */
   fromFund: number
   status: 'planned' | 'done'
+  /** student ids who have paid their share */
+  paidBy?: string[]
 }
 
 export interface Rule {
@@ -133,6 +155,8 @@ export const db = new Dexie('qazyna') as Dexie & {
   debts: EntityTable<Debt, 'id'>
   subs: EntityTable<Sub, 'id'>
   events: EntityTable<ClassEvent, 'id'>
+  students: EntityTable<Student, 'id'>
+  ideas: EntityTable<ClassIdea, 'id'>
 }
 
 db.version(1).stores({
@@ -151,7 +175,12 @@ db.version(2).stores({
   events: 'id, date',
 })
 
-export const ALL_TABLES = () => [db.accounts, db.envelopes, db.txs, db.rules, db.settings, db.wishes, db.debts, db.subs, db.events]
+db.version(3).stores({
+  students: 'id, name',
+  ideas: 'id',
+})
+
+export const ALL_TABLES = () => [db.accounts, db.envelopes, db.txs, db.rules, db.settings, db.wishes, db.debts, db.subs, db.events, db.students, db.ideas]
 
 export const uid = () => crypto.randomUUID()
 

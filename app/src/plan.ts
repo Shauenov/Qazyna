@@ -49,7 +49,7 @@ export function detectSubs(txs: Tx[], subs: Sub[]) {
   const known = new Set(subs.map((s) => normMerchant(s.name)))
   const groups = new Map<string, Tx[]>()
   for (const t of txs) {
-    if (t.type !== 'expense' || t.status !== 'done' || !t.merchant || t.envelopeId?.startsWith('class-')) continue
+    if (t.type !== 'expense' || t.status !== 'done' || t.passthrough || !t.merchant || t.envelopeId?.startsWith('class-')) continue
     const k = normMerchant(t.merchant)
     if (!k || known.has(k)) continue
     groups.set(k, [...(groups.get(k) ?? []), t])
@@ -117,6 +117,14 @@ export function planAdvice(data: Data, balances: Map<string, number>, now = new 
   if (ready.length) out.push({ id: 'wish', tone: 'info', title: ready.length === 1 ? `Still want ${ready[0].name}?` : `${ready.length} wishes finished cooling off`, body: 'The 48 hours are up. Decide with a clear head: buy it or let it go.', action: { label: 'Open wishlist', href: '#/plan' } })
   const oldDebts = data.debts.filter((d) => !d.settledAt && d.direction === 'theyOwe' && now.getTime() - new Date(d.date).getTime() > 14 * DAY)
   for (const d of oldDebts.slice(0, 2)) out.push({ id: `debt-${d.id}`, tone: 'info', title: `${d.person} owes you ${fmt(d.amount)}`, body: `Since ${fmtDate(d.date)}. A friendly reminder usually does it.`, action: { label: 'Debts', href: '#/plan' } })
+  for (const s of data.students.filter((x) => x.birthday)) {
+    const [m, d] = s.birthday!.split('-').map(Number)
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+    let next = new Date(now.getFullYear(), m - 1, d)
+    if (next < today) next = new Date(now.getFullYear() + 1, m - 1, d)
+    const n = Math.round((next.getTime() - today.getTime()) / DAY)
+    if (n <= 3) out.push({ id: `bday-${s.id}`, tone: 'info', title: n === 0 ? `${s.name}'s birthday is today 🎂` : `${s.name}'s birthday ${n === 1 ? 'tomorrow' : `in ${n} days`}`, body: 'A small gift from Class: Spend?', action: { label: 'Class fund', href: '#/class' } })
+  }
   for (const g of data.envs.filter((e) => e.goal && e.deadline && e.target)) {
     const f = goalForecast(g, balances.get(g.id) ?? 0, data.txs, now)
     if (!f.done && f.needPerMonth && f.needPerMonth > f.perMonth * 1.1) out.push({ id: `goal-${g.id}`, tone: 'warn', title: `${g.name} needs ${fmt(f.needPerMonth)} a month`, body: `To make it by ${fmtDate(g.deadline!)}. Right now it gets about ${fmt(f.perMonth)}.`, action: { label: 'Goals', href: '#/plan' } })
