@@ -189,7 +189,7 @@ function StatementPage() {
 function NotificationsPage() {
   const toast = useToast()
   const [test, setTest] = useState('Покупка: 2 350 ₸\nMAGNUM CASH&CARRY\nДоступно: 12 000 ₸')
-  const intakeUrl = `${location.origin}${location.pathname}#/intake?src=kaspi&title=[notification_title]&text=[notification]`
+  const intakeUrl = `${location.origin}${location.pathname}#/intake?src=kaspi&title={notification_title}&text={notification}`
   return (
     <>
       <ScreenHeader title="Bank notifications" back />
@@ -197,7 +197,7 @@ function NotificationsPage() {
       <ol className="steps">
         <li>Install Qazyna on the home screen (Chrome menu → Install app).</li>
         <li>MacroDroid → Add macro → Triggers +. Tap the search icon and type “Notification”, or open Applications → Notification. Choose “Notification received”, select the Kaspi.kz app, any content. Allow notification access when asked.</li>
-        <li>Action: Web interactions → Open website, with the address below. Insert the notification title and text variables from the “…” menu.</li>
+        <li>Actions + → Web Interactions → <b>Open Website</b> (not HTTP GET: that runs in the background and never reaches the app). Paste the address below as is — {'{notification_title}'} and {'{notification}'} are MacroDroid's own variables.</li>
         <li>For BCC, repeat with its app and change src=kaspi to src=bcc.</li>
       </ol>
       <code className="url">{intakeUrl}</code>
