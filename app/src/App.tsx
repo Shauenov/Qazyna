@@ -41,7 +41,11 @@ function Shell({ data }: { data: Data }) {
   const route = routeOf(hash)
 
   useEffect(() => {
-    const on = () => setHash(location.hash)
+    const on = () => {
+      const next = location.hash
+      // a new screen starts at the top, like a native app (sheets don't change the hash, so they keep scroll)
+      setHash((prev) => { if (prev.split('?')[0] !== next.split('?')[0]) window.scrollTo(0, 0); return next })
+    }
     window.addEventListener('hashchange', on)
     return () => window.removeEventListener('hashchange', on)
   }, [])
@@ -84,15 +88,23 @@ function Shell({ data }: { data: Data }) {
   return (
     <>
       {/* no exit animation to wait for: switching screens must never stall (e.g. while the app is in the background) */}
-      <motion.main key={route} className="app" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18 }}>
+      <motion.main key={route === 'more' ? hash.split('?')[0] : route} className="app" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18 }}>
         <Screen data={data} />
       </motion.main>
       <nav className="nav" aria-label="Main">
-        <a href="#/" aria-current={route === 'home' ? 'page' : undefined}><IconHome />Home</a>
-        <a href="#/inbox" aria-current={route === 'inbox' ? 'page' : undefined}><IconInbox />Inbox{inbox > 0 && <span className="badge">{inbox}</span>}</a>
-        <button className="fab" onClick={() => openAdd()} aria-label="Add"><IconPlus /></button>
-        <a href="#/class" aria-current={route === 'class' ? 'page' : undefined}><IconClass />Class</a>
-        <a href="#/plan" aria-current={route === 'plan' ? 'page' : undefined}><IconPlan />Plan</a>
+        {([['home', '#/', IconHome, 'Home'], ['inbox', '#/inbox', IconInbox, 'Inbox']] as const).map(([r, href, Icon, label]) => (
+          <a key={r} href={href} aria-current={route === r ? 'page' : undefined} onClick={() => route !== r && navigator.vibrate?.(5)}>
+            {route === r && <motion.span layoutId="nav-pill" className="nav-pill" transition={{ type: 'spring', damping: 26, stiffness: 380 }} />}
+            <Icon />{label}{r === 'inbox' && inbox > 0 && <span className="badge">{inbox > 99 ? '99+' : inbox}</span>}
+          </a>
+        ))}
+        <button className="fab" onClick={() => { navigator.vibrate?.(8); openAdd() }} aria-label="Add"><IconPlus /></button>
+        {([['class', '#/class', IconClass, 'Class'], ['plan', '#/plan', IconPlan, 'Plan']] as const).map(([r, href, Icon, label]) => (
+          <a key={r} href={href} aria-current={route === r ? 'page' : undefined} onClick={() => route !== r && navigator.vibrate?.(5)}>
+            {route === r && <motion.span layoutId="nav-pill" className="nav-pill" transition={{ type: 'spring', damping: 26, stiffness: 380 }} />}
+            <Icon />{label}
+          </a>
+        ))}
       </nav>
     </>
   )

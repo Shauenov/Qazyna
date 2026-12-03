@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { db, setSetting, uid, type Account, type IncomeSource, type Prefs } from './db'
 import { percentTotal } from './budget'
 import { accountBalances, budgetSplit, fmt, fmtDate } from './logic'
-import { AccountSeg, Sheet, useToast, type Data } from './ui'
+import { AccountSeg, IconChevron, Sheet, useToast, type Data } from './ui'
 
 const num = (s: string) => Number(s.replace(/\D/g, '')) || 0
 const ordinal = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`
@@ -15,11 +15,13 @@ export function IncomeEditor({ data }: { data: Data }) {
   const pct = percentTotal(data.envs.filter((e) => e.owner === 'me'))
   return (
     <>
-      <div className="stack" style={{ gap: 8 }}>
+      <div className="group-list">
         {data.incomes.map((s) => (
-          <button key={s.id} className="env-row static" onClick={() => setEdit(s)}>
-            <span className="env-dot" aria-hidden style={{ '--c': s.target === 'class' ? '#A6E36A' : '#3FD0B4' } as React.CSSProperties}>{s.emoji}</span>
-            <span className="env-name">{s.name}{s.main && <em className="tag">main</em>}<small>{s.amount ? fmt(s.amount) : 'amount varies'} · around the {ordinal(s.day)} · {data.allAccounts.find((a) => a.id === s.accountId)?.name ?? '—'}{s.target === 'class' ? ' · class' : ''}</small></span>
+          <button key={s.id} className="group-row" onClick={() => setEdit(s)}>
+            <span className="group-icon" aria-hidden style={{ '--c': s.target === 'class' ? '#A6E36A' : '#3FD0B4' } as React.CSSProperties}>{s.emoji}</span>
+            <span className="group-label"><span>{s.name}{s.main && <em className="tag">main</em>}</span><small>Around the {ordinal(s.day)} · {data.allAccounts.find((a) => a.id === s.accountId)?.name ?? '—'}{s.target === 'class' ? ' · class' : ''}</small></span>
+            <span className="group-value">{s.amount ? fmt(s.amount) : 'varies'}</span>
+            <IconChevron />
           </button>
         ))}
       </div>
@@ -93,63 +95,73 @@ function IncomeForm({ data, src, done }: { data: Data; src?: IncomeSource; done:
 /* ---------- accounts ---------- */
 
 export function AccountEditor({ data }: { data: Data }) {
-  const toast = useToast()
   const acc = accountBalances(data.allAccounts, data.txs)
-  const [fix, setFix] = useState<Record<string, string>>({})
   const [edit, setEdit] = useState<Account | 'new' | null>(null)
-  const seen = (id: string) => data.settings[`available:${id}`] as { amount: number; at: string } | undefined
   const budgetId = data.prefs.budgetAccount
   const split = budgetSplit(data.allAccounts, data.txs, budgetId, acc)
   /** what the bank shows as this account's own balance: for the budget account that's the free part (the main card) */
   const shown = (id: string) => (id === budgetId ? split.free : acc.get(id) ?? 0)
 
-  async function reconcile(id: string) {
-    if (!fix[id]) return
-    const diff = num(fix[id]) - shown(id)
-    if (diff) await db.txs.add({ id: uid(), date: new Date().toISOString(), type: 'adjust', amount: diff, status: 'done', source: 'manual', accountId: id, note: 'Matched to bank' })
-    setFix({ ...fix, [id]: '' })
-    toast(diff ? `Corrected by ${fmt(diff)}` : 'Already matches')
-  }
-
   return (
     <>
-      {data.accounts.map((a) => (
-        <div key={a.id} className="between" style={{ padding: '6px 0' }}>
-          <button style={{ textAlign: 'left' }} onClick={() => setEdit(a)} aria-label={`Edit ${a.name}`}>
-            {a.emoji} {a.name}{a.id === budgetId && <em className="tag">envelopes</em>}<br /><span className="num" style={{ fontSize: 15 }}>{fmt(shown(a.id))}</span>
-            {a.id === budgetId && <span className="dim" style={{ display: 'block', fontSize: 12 }}>free · +{fmt(split.inEnvelopes)} in envelopes = {fmt(split.total)}</span>}
-            {seen(a.id) && <span className="link" style={{ display: 'block', fontSize: 12 }} onClick={(e) => { e.stopPropagation(); setFix({ ...fix, [a.id]: String(seen(a.id)!.amount) }) }}>Bank said {fmt(seen(a.id)!.amount)} on {fmtDate(seen(a.id)!.at)}</span>}
+      <div className="group-list">
+        {data.accounts.map((a) => (
+          <button key={a.id} className="group-row" onClick={() => setEdit(a)}>
+            <span className="group-icon" aria-hidden>{a.emoji}</span>
+            <span className="group-label">
+              <span>{a.name}{a.id === budgetId && <em className="tag">envelopes</em>}</span>
+              <small>{a.id === budgetId ? `free · ${fmt(split.inEnvelopes)} in envelopes` : 'Tap to rename or match'}</small>
+            </span>
+            <span className={`group-value${shown(a.id) < 0 ? ' neg' : ''}`}>{fmt(shown(a.id))}</span>
+            <IconChevron />
           </button>
-          <span className="row">
-            <input className="input num" inputMode="numeric" style={{ width: 110, height: 40 }} placeholder={a.id === budgetId ? 'Main card' : 'In bank'} value={fix[a.id] ?? ''} onChange={(e) => setFix({ ...fix, [a.id]: e.target.value })} aria-label={`Balance in ${a.name}`} />
-            <button className="btn small" disabled={!fix[a.id]} onClick={() => reconcile(a.id)}>Match</button>
-          </span>
-        </div>
-      ))}
-      <button className="btn ghost small" style={{ marginTop: 8 }} onClick={() => setEdit('new')}>+ Add account</button>
-      <Sheet open={!!edit} onClose={() => setEdit(null)} title={edit === 'new' ? 'New account' : 'Edit account'}>
-        {edit && <AccountForm data={data} account={edit === 'new' ? undefined : edit} balance={edit === 'new' ? 0 : acc.get(edit.id) ?? 0} done={() => setEdit(null)} />}
+        ))}
+      </div>
+      <button className="btn ghost small" style={{ marginTop: 10 }} onClick={() => setEdit('new')}>+ Add account</button>
+      <Sheet open={!!edit} onClose={() => setEdit(null)} title={edit === 'new' ? 'New account' : edit ? edit.name : ''}>
+        {edit && <AccountForm data={data} account={edit === 'new' ? undefined : edit} shownBalance={edit === 'new' ? 0 : shown(edit.id)} rawBalance={edit === 'new' ? 0 : acc.get(edit.id) ?? 0} isBudget={edit !== 'new' && edit.id === budgetId} done={() => setEdit(null)} />}
       </Sheet>
     </>
   )
 }
 
-function AccountForm({ data, account, balance, done }: { data: Data; account?: Account; balance: number; done: () => void }) {
+function AccountForm({ data, account, shownBalance, rawBalance, isBudget, done }: { data: Data; account?: Account; shownBalance: number; rawBalance: number; isBudget: boolean; done: () => void }) {
   const toast = useToast()
   const [name, setName] = useState(account?.name ?? '')
   const [emoji, setEmoji] = useState(account?.emoji ?? '🏦')
   const [opening, setOpening] = useState('')
+  const seen = account ? data.settings[`available:${account.id}`] as { amount: number; at: string } | undefined : undefined
+  const [bank, setBank] = useState('')
+
+  async function match() {
+    if (!account || !bank) return
+    const diff = num(bank) - shownBalance
+    if (diff) await db.txs.add({ id: uid(), date: new Date().toISOString(), type: 'adjust', amount: diff, status: 'done', source: 'manual', accountId: account.id, note: 'Matched to bank' })
+    toast(diff ? `${account.name} corrected by ${fmt(diff)}` : `${account.name} already matches`)
+    done()
+  }
+
   return (
     <div className="stack">
+      {account && (
+        <div className="card match-card">
+          <div className="between"><span className="muted">{isBudget ? 'Free on the main card' : 'Balance here'}</span><span className="num" style={{ fontSize: 20 }}>{fmt(shownBalance)}</span></div>
+          <label className="field"><span>{isBudget ? 'Main card in the bank app (not sub-accounts)' : 'What the bank app shows'}</span>
+            <input className="input num" inputMode="numeric" enterKeyHint="done" value={bank} onChange={(e) => setBank(e.target.value)} placeholder={String(shownBalance)} />
+          </label>
+          {seen && <button className="link" onClick={() => setBank(String(seen.amount))}>Use {fmt(seen.amount)} from the last notification ({fmtDate(seen.at)})</button>}
+          <button className="btn wide" disabled={!bank} onClick={match}>Match balance</button>
+        </div>
+      )}
       <div className="chips">{['🏦', '💳', '💵', '🪙', '📱', '🐷'].map((e) => <button key={e} className="chip" aria-pressed={emoji === e} onClick={() => setEmoji(e)} aria-label={`Icon ${e}`}>{e}</button>)}</div>
       <label className="field"><span>Name</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Halyk" maxLength={20} /></label>
       {!account && <label className="field"><span>Balance right now</span><input className="input num" inputMode="numeric" value={opening} onChange={(e) => setOpening(e.target.value)} placeholder="0" /></label>}
-      <button className="btn wide" disabled={!name.trim()} onClick={async () => {
+      <button className={`btn wide${account ? ' ghost' : ''}`} disabled={!name.trim() || (!!account && name.trim() === account.name && emoji === account.emoji)} onClick={async () => {
         if (account) await db.accounts.update(account.id, { name: name.trim(), emoji })
         else await db.accounts.add({ id: uid(), name: name.trim(), emoji, opening: num(opening), order: data.allAccounts.length })
         toast(account ? 'Account saved' : 'Account added'); done()
-      }}>{account ? 'Save' : 'Add account'}</button>
-      {account && (balance === 0
+      }}>{account ? 'Save name and icon' : 'Add account'}</button>
+      {account && !isBudget && (rawBalance === 0
         ? <button className="btn ghost wide" onClick={async () => { await db.accounts.update(account.id, { archived: true }); toast(`${account.name} hidden`); done() }}>Hide account</button>
         : <p className="dim" style={{ fontSize: 13, margin: 0 }}>To hide {account.name}, bring its balance to 0 first.</p>)}
     </div>

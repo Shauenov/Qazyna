@@ -4,7 +4,7 @@ import { envelopeBalances, fmt, fmtDate, planOf } from '../logic'
 import { daysUntil, detectSubs, goalForecast, nextCharge } from '../plan'
 import { useSheets } from '../sheets'
 import { BADGES, dailySpend, earnedBadges, noSpendDays } from '../stats'
-import { EnvelopeChips, Sheet, useToast, type Data } from '../ui'
+import { EnvelopeChips, ScreenHeader, Sheet, useToast, type Data } from '../ui'
 
 type Form = 'goal' | 'wish' | 'debt' | 'sub' | null
 const GOAL_COLORS = ['#FFD166', '#4FA8FF', '#FF6F91', '#3FD0B4', '#B28DFF', '#A6E36A']
@@ -17,7 +17,7 @@ export default function Plan({ data }: { data: Data }) {
   const goals = data.envs.filter((e) => e.goal)
   return (
     <>
-      <h1>Plan</h1>
+      <ScreenHeader title="Plan" />
       <a className="card wrapped-card section-link" href="#/wrapped?which=current">
         <span><strong>This period so far</strong><br /><span className="muted" style={{ fontSize: 14 }}>Your spending story, slide by slide</span></span>
         <span aria-hidden style={{ fontSize: 26 }}>✨</span>

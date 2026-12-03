@@ -4,7 +4,7 @@ import { CLASS_KINDS, db, uid, type ClassEvent } from '../db'
 import { classIncome, envelopeBalances, fmt, fmtDate, planOf } from '../logic'
 import { splitClass, useSheets } from '../sheets'
 import { incomeDue } from '../budget'
-import { Capsule, Sheet, TxRow, useToast, type Data } from '../ui'
+import { Capsule, ScreenHeader, Sheet, TxRow, useToast, type Data } from '../ui'
 
 const KIND_COLORS: Record<string, string> = { activities: '#A6E36A', items: '#4FA8FF', food: '#F5B53D', other: '#B28DFF' }
 
@@ -41,7 +41,7 @@ export default function ClassFund({ data }: { data: Data }) {
 
   return (
     <>
-      <div className="between"><h1>Class fund</h1>{n > 0 && <span className="muted" style={{ fontSize: 14 }}>{n} students</span>}</div>
+      <ScreenHeader title="Class fund" right={n > 0 && <span className="muted" style={{ fontSize: 14 }}>{n} students</span>} />
 
       <FundReminder data={data} />
 

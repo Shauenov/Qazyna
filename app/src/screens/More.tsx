@@ -1,116 +1,213 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { setSetting } from '../db'
-import { accountBalances, envelopeBalances, exportBackup, fmt, fmtDate, importBackup, intakeFromHash } from '../logic'
+import { accountBalances, budgetSplit, exportBackup, fmt, fmtDate, importBackup, intakeFromHash, mainIncome, periodOf } from '../logic'
 import { EnvelopeEditor } from '../envelopes'
 import { AccountEditor, IncomeEditor, PrefsEditor } from '../settings'
-import { useToast, type Data } from '../ui'
+import { IconChevron, ScreenHeader, useToast, type Data } from '../ui'
 
+/** Settings: a grouped list; each row opens its own page (#/more/<page>) with a back button. */
 export default function More({ data }: { data: Data }) {
-  const toast = useToast()
+  const page = location.hash.split('/')[2]?.split('?')[0]
+  const pages: Record<string, () => ReactNode> = {
+    income: () => <IncomePage data={data} />,
+    accounts: () => <AccountsPage data={data} />,
+    envelopes: () => <EnvelopesPage data={data} />,
+    rules: () => <RulesPage data={data} />,
+    statement: () => <StatementPage />,
+    notifications: () => <NotificationsPage />,
+    backup: () => <BackupPage data={data} />,
+    period: () => <PeriodPage data={data} />,
+  }
+  if (page && pages[page]) return <>{pages[page]()}</>
+  return <SettingsList data={data} />
+}
+
+function Row({ to, icon, color, label, hint, value }: { to: string; icon: string; color?: string; label: string; hint?: string; value?: string }) {
+  return (
+    <a className="group-row" href={`#/more/${to}`} style={{ '--c': color } as CSSProperties}>
+      <span className="group-icon" aria-hidden>{icon}</span>
+      <span className="group-label">{label}{hint && <small>{hint}</small>}</span>
+      <span className="group-value">{value}</span>
+      <IconChevron />
+    </a>
+  )
+}
+
+function SettingsList({ data }: { data: Data }) {
   const acc = accountBalances(data.allAccounts, data.txs)
-  const env = envelopeBalances(data.txs)
-  const totalAcc = [...acc.values()].reduce((s, v) => s + v, 0)
-  const totalEnv = [...env.values()].reduce((s, v) => s + v, 0)
-  const [test, setTest] = useState('Покупка: 2 350 ₸\nMAGNUM CASH&CARRY\nДоступно: 12 000 ₸')
+  const split = budgetSplit(data.allAccounts, data.txs, data.prefs.budgetAccount, acc)
+  const total = [...acc.values()].reduce((s, v) => s + v, 0)
+  const main = mainIncome(data)
+  const lastBackup = data.settings.lastBackup as string | undefined
+  const p = periodOf(data)
+  const backupOld = !lastBackup || Date.now() - new Date(lastBackup).getTime() > 14 * 86_400_000
+  return (
+    <>
+      <ScreenHeader title="Settings" back />
+      <div className="group">
+        <div className="group-title">Money</div>
+        <div className="group-list">
+          <Row to="income" icon="🎓" color="#3FD0B4" label="Income" hint={main ? `Main: ${main.name}, around the ${main.day}th` : 'No main income yet'} value={`${data.incomes.length}`} />
+          <Row to="accounts" icon="🏦" color="#4FA8FF" label="Accounts" hint={`${fmt(split.free)} free on ${data.allAccounts.find((a) => a.id === data.prefs.budgetAccount)?.name ?? '—'}`} value={fmt(total)} />
+          <Row to="envelopes" icon="✉️" color="#F5B53D" label="Envelopes" hint="Names, icons, plans, order" value={fmt(split.inEnvelopes)} />
+          <Row to="period" icon="🗓️" color="#B28DFF" label="Budget period" hint={`Payday ${fmtDate(p.nextPay.toISOString())}`} value={`${p.daysLeft} d`} />
+        </div>
+      </div>
+      <div className="group">
+        <div className="group-title">Getting payments in</div>
+        <div className="group-list">
+          <Row to="statement" icon="📄" color="#FF6F91" label="Import Kaspi statement" hint="Catches Kaspi QR and transfers" />
+          <Row to="notifications" icon="🔔" color="#A6E36A" label="Bank notifications" hint="Set up once with MacroDroid" />
+        </div>
+      </div>
+      <div className="group">
+        <div className="group-title">App</div>
+        <div className="group-list">
+          <Row to="rules" icon="🧭" color="#C9B79C" label="Rules" hint="Cooling-off, check-in day, reminders" />
+          <Row to="backup" icon="💾" color={backupOld ? '#FF8A5B' : '#5CC48A'} label="Backup" hint={lastBackup ? `Last saved ${fmtDate(lastBackup)}` : 'Never saved — do it now'} />
+        </div>
+      </div>
+      <p className="dim" style={{ fontSize: 12, textAlign: 'center', margin: '24px 0 0' }}>Qazyna keeps everything on this phone.</p>
+    </>
+  )
+}
+
+/* ---------- pages ---------- */
+
+function IncomePage({ data }: { data: Data }) {
+  return (
+    <>
+      <ScreenHeader title="Income" back />
+      <p className="page-note">Money you expect regularly. The main one starts each budget period; the app reminds you when something is due.</p>
+      <IncomeEditor data={data} />
+    </>
+  )
+}
+
+function AccountsPage({ data }: { data: Data }) {
+  const acc = accountBalances(data.allAccounts, data.txs)
+  const split = budgetSplit(data.allAccounts, data.txs, data.prefs.budgetAccount, acc)
+  const total = [...acc.values()].reduce((s, v) => s + v, 0)
+  return (
+    <>
+      <ScreenHeader title="Accounts" back />
+      <p className="page-note">Tap an account to rename it or match it with your bank app. For the envelope account, match the main card: the money that isn't in a sub-account.</p>
+      <AccountEditor data={data} />
+      <div className="totals">
+        <div className="between"><span className="muted">All accounts</span><span className="num">{fmt(total)}</span></div>
+        <div className="between"><span className="muted">of it in envelopes</span><span className="num">{fmt(split.inEnvelopes)}</span></div>
+      </div>
+    </>
+  )
+}
+
+function EnvelopesPage({ data }: { data: Data }) {
+  return (
+    <>
+      <ScreenHeader title="Envelopes" back right={<a className="link" href="#/assign">Assign</a>} />
+      <p className="page-note">Tap to change name, icon, colour and plan (fixed ₸ or % of income). Drag the handle to reorder Home.</p>
+      <a className="btn wide" href="#/assign" style={{ marginBottom: 14 }}>Assign money to envelopes</a>
+      <EnvelopeEditor data={data} />
+    </>
+  )
+}
+
+function RulesPage({ data }: { data: Data }) {
+  return (
+    <>
+      <ScreenHeader title="Rules" back />
+      <p className="page-note">Small habits the app nudges you about.</p>
+      <PrefsEditor data={data} />
+    </>
+  )
+}
+
+function PeriodPage({ data }: { data: Data }) {
+  const toast = useToast()
+  const p = periodOf(data)
+  return (
+    <>
+      <ScreenHeader title="Budget period" back />
+      <p className="page-note">Runs from {fmtDate(p.start.toISOString())} to payday on {fmtDate(p.nextPay.toISOString())}. It restarts each time you distribute your main income. If the start is off, set it here.</p>
+      <label className="field"><span>Period started on</span>
+        <input className="input" type="date" aria-label="Period start date" defaultValue={p.start.toISOString().slice(0, 10)}
+          onChange={(e) => e.target.value && setSetting('periodStart', new Date(e.target.value + 'T09:00').toISOString()).then(() => toast('Period start changed'))} />
+      </label>
+    </>
+  )
+}
+
+function BackupPage({ data }: { data: Data }) {
+  const toast = useToast()
+  const file = useRef<HTMLInputElement>(null)
+  const lastBackup = data.settings.lastBackup as string | undefined
+  return (
+    <>
+      <ScreenHeader title="Backup" back />
+      <p className="page-note">Your data lives only on this phone. {lastBackup ? `Last backup ${fmtDate(lastBackup)}.` : 'No backup yet.'} Save the file to Google Drive every week or two.</p>
+      <div className="stack">
+        <button className="btn wide" onClick={() => exportBackup().then(() => toast('Backup saved'))}>Save backup</button>
+        <button className="btn ghost wide" onClick={() => file.current?.click()}>Restore from a file</button>
+      </div>
+      <input ref={file} type="file" accept="application/json,.json" hidden onChange={async (e) => {
+        const f = e.target.files?.[0]; e.target.value = ''; if (!f) return
+        if (!confirm('Restoring replaces everything in the app with the backup. Continue?')) return
+        try { await importBackup(f); toast('Backup restored') } catch (err) { toast((err as Error).message) }
+      }} />
+    </>
+  )
+}
+
+function StatementPage() {
   const [busy, setBusy] = useState(false)
   const [report, setReport] = useState('')
   const pdf = useRef<HTMLInputElement>(null)
-  const file = useRef<HTMLInputElement>(null)
-  const lastBackup = data.settings.lastBackup as string | undefined
-  const intakeUrl = `${location.origin}${location.pathname}#/intake?src=kaspi&title=[notification_title]&text=[notification]`
-
   return (
     <>
-      <h1>More</h1>
+      <ScreenHeader title="Kaspi statement" back />
+      <p className="page-note">Kaspi doesn't notify about Kaspi QR payments and transfers to Kaspi clients. Import the statement once a week to catch everything; payments already captured are skipped.</p>
+      <ol className="steps">
+        <li>In Kaspi.kz open Kaspi Gold → Выписка, pick the dates, save the PDF.</li>
+        <li>Tap the button and choose that file.</li>
+        <li>New payments land in the Inbox; known shops sort themselves.</li>
+      </ol>
+      <button className="btn wide" disabled={busy} onClick={() => pdf.current?.click()}>{busy ? 'Reading the statement…' : 'Choose statement PDF'}</button>
+      <input ref={pdf} type="file" accept="application/pdf,.pdf" hidden onChange={async (e) => {
+        const f = e.target.files?.[0]; e.target.value = ''; if (!f) return
+        setBusy(true)
+        try {
+          const { importKaspiStatement } = await import('../statement')
+          const r = await importKaspiStatement(f)
+          setReport(`${r.rows} operations from ${fmtDate(r.from!)} to ${fmtDate(r.to!)}. Added ${r.added}: ${r.added - r.autoSorted - r.transfers} to sort in Inbox, ${r.autoSorted} sorted automatically, ${r.transfers} BCC → Kaspi transfers. ${r.duplicates} were already here${r.older ? `, ${r.older} are from before you started Qazyna and were skipped` : ''}.`)
+        } catch (err) { setReport((err as Error).message) } finally { setBusy(false) }
+      }} />
+      {report && <div className="card" role="status" style={{ marginTop: 14, fontSize: 14 }}>{report}{' '}<a className="link" href="#/inbox">Open Inbox</a></div>}
+    </>
+  )
+}
 
-      <section className="section card">
-        <h2>Income</h2>
-        <p className="muted" style={{ fontSize: 14, margin: '6px 0 10px' }}>Money you expect regularly. The main one starts each budget period; the app reminds you when something is due.</p>
-        <IncomeEditor data={data} />
-      </section>
-
-      <section className="section card">
-        <h2>Accounts</h2>
-        <p className="muted" style={{ fontSize: 14, margin: '6px 0 10px' }}>Tap a name to rename it. Type what your bank app shows to correct a balance. For the envelope account, type the main card: what isn't in a sub-account.</p>
-        <AccountEditor data={data} />
-        <div className="between" style={{ marginTop: 10 }}><span className="muted">All accounts</span><span className="num">{fmt(totalAcc)}</span></div>
-        <div className="between"><span className="muted">of it in envelopes</span><span className="num">{fmt(totalEnv)}</span></div>
-      </section>
-
-      <section className="section card">
-        <h2>Envelopes</h2>
-        <p className="muted" style={{ fontSize: 14, margin: '6px 0 10px' }}>Tap to edit name, icon, colour and plan (fixed ₸ or % of income). Drag the handle to change the order on Home.</p>
-        <a className="btn wide" href="#/assign" style={{ marginBottom: 12 }}>Assign money to envelopes</a>
-        <EnvelopeEditor data={data} />
-      </section>
-
-      <section className="section card">
-        <h2>Rules</h2>
-        <p className="muted" style={{ fontSize: 14, margin: '6px 0 10px' }}>Small habits the app nudges you about.</p>
-        <PrefsEditor data={data} />
-      </section>
-
-      <section className="section card">
-        <h2>Backup</h2>
-        <p className="muted" style={{ fontSize: 14, margin: '6px 0 12px' }}>Your data lives only on this phone. {lastBackup ? `Last backup ${fmtDate(lastBackup)}.` : 'No backup yet.'} Save the file to Google Drive.</p>
-        <div className="deck-actions" style={{ marginTop: 0 }}>
-          <button className="btn" onClick={() => exportBackup().then(() => toast('Backup saved'))}>Save backup</button>
-          <button className="btn ghost" onClick={() => file.current?.click()}>Restore</button>
-        </div>
-        <input ref={file} type="file" accept="application/json,.json" hidden onChange={async (e) => {
-          const f = e.target.files?.[0]; if (!f) return
-          if (!confirm('Restoring replaces everything in the app with the backup. Continue?')) return
-          try { await importBackup(f); toast('Backup restored') } catch (err) { toast((err as Error).message) }
-        }} />
-      </section>
-
-      <section className="section card">
-        <h2>Kaspi statement</h2>
-        <p className="muted" style={{ fontSize: 14, margin: '6px 0 10px' }}>
-          Kaspi doesn't send notifications for Kaspi QR payments and transfers to Kaspi clients, so import the statement once a week to catch everything. Payments already captured from notifications are skipped.
-        </p>
-        <ol className="steps">
-          <li>In Kaspi.kz open Kaspi Gold → Выписка, pick the dates and save the PDF.</li>
-          <li>Tap the button below and choose that file.</li>
-          <li>New payments land in the Inbox, known shops get sorted automatically.</li>
-        </ol>
-        <button className="btn wide" disabled={busy} onClick={() => pdf.current?.click()}>{busy ? 'Reading the statement…' : 'Import Kaspi statement (PDF)'}</button>
-        <input ref={pdf} type="file" accept="application/pdf,.pdf" hidden onChange={async (e) => {
-          const f = e.target.files?.[0]; e.target.value = ''; if (!f) return
-          setBusy(true)
-          try {
-            const { importKaspiStatement } = await import('../statement')
-            const r = await importKaspiStatement(f)
-            setReport(`${r.rows} operations from ${fmtDate(r.from!)} to ${fmtDate(r.to!)}. Added ${r.added}: ${r.added - r.autoSorted - r.transfers} to sort in Inbox, ${r.autoSorted} sorted automatically, ${r.transfers} BCC → Kaspi transfers. ${r.duplicates} were already here${r.older ? `, ${r.older} are from before you started Qazyna and were skipped` : ''}.`)
-          } catch (err) { setReport((err as Error).message) } finally { setBusy(false) }
-        }} />
-        {report && <p className="muted" role="status" style={{ fontSize: 14, margin: '10px 0 0' }}>{report}</p>}
-      </section>
-
-      <section className="section card">
-        <h2>Bank notifications</h2>
-        <p className="muted" style={{ fontSize: 14, margin: '6px 0 10px' }}>Card payments and top-ups can reach the Inbox the moment they happen. Set it up once in the free MacroDroid app:</p>
-        <ol className="steps">
-          <li>Install the Qazyna app on the home screen first (Chrome menu → Install app).</li>
-          <li>MacroDroid → Add macro → Trigger: Notification → Notification received → app Kaspi.kz. Allow notification access when asked.</li>
-          <li>Action: Web interactions → Open website, with the address below. Insert the variables from the “…” menu: notification title and notification text.</li>
-          <li>Repeat with the BCC app if you want its notifications too, and change src=kaspi to src=bcc.</li>
-        </ol>
-        <code className="url">{intakeUrl}</code>
-        <button className="btn ghost small" style={{ marginTop: 8 }} onClick={() => navigator.clipboard.writeText(intakeUrl).then(() => toast('Address copied'))}>Copy address</button>
-        <p className="dim" style={{ fontSize: 13 }}>Everything after # never leaves the phone. Top-ups “С карты другого банка” are recorded as BCC → Kaspi transfers on their own.</p>
-        <div className="field" style={{ marginTop: 6 }}><span>Try a notification</span><textarea className="input" rows={3} style={{ height: 'auto', padding: 12 }} value={test} onChange={(e) => setTest(e.target.value)} /></div>
-        <button className="btn ghost wide" style={{ marginTop: 10 }} onClick={async () => {
-          const t = await intakeFromHash(`#/intake?src=kaspi&title=Kaspi%20Gold&text=${encodeURIComponent(test)}`)
-          toast(!t ? 'No amount found in that text' : t.type === 'transfer' ? `Recorded BCC → Kaspi, ${fmt(t.amount)}` : `Got ${fmt(t.amount)}${t.status === 'inbox' ? ', sent to Inbox' : ', sorted by rule'}`)
-        }}>Send test</button>
-      </section>
-
-      <section className="section card">
-        <h2>Period</h2>
-        <p className="muted" style={{ fontSize: 14, margin: '6px 0 10px' }}>Current period started {data.settings.periodStart ? fmtDate(data.settings.periodStart as string) : 'on your main income day (estimated)'}. It restarts each time you distribute your main income. Set it by hand if it's off:</p>
-        <input className="input" type="date" aria-label="Period start date" onChange={(e) => e.target.value && setSetting('periodStart', new Date(e.target.value + 'T09:00').toISOString()).then(() => toast('Period start changed'))} />
-      </section>
+function NotificationsPage() {
+  const toast = useToast()
+  const [test, setTest] = useState('Покупка: 2 350 ₸\nMAGNUM CASH&CARRY\nДоступно: 12 000 ₸')
+  const intakeUrl = `${location.origin}${location.pathname}#/intake?src=kaspi&title=[notification_title]&text=[notification]`
+  return (
+    <>
+      <ScreenHeader title="Bank notifications" back />
+      <p className="page-note">Card payments and top-ups can reach the Inbox the moment they happen. Set it up once in the free MacroDroid app.</p>
+      <ol className="steps">
+        <li>Install Qazyna on the home screen (Chrome menu → Install app).</li>
+        <li>MacroDroid → Add macro → Trigger: Notification received → app Kaspi.kz. Allow notification access.</li>
+        <li>Action: Web interactions → Open website, with the address below. Insert the notification title and text variables from the “…” menu.</li>
+        <li>For BCC, repeat with its app and change src=kaspi to src=bcc.</li>
+      </ol>
+      <code className="url">{intakeUrl}</code>
+      <button className="btn ghost wide" style={{ marginTop: 10 }} onClick={() => navigator.clipboard.writeText(intakeUrl).then(() => toast('Address copied'))}>Copy address</button>
+      <p className="dim" style={{ fontSize: 13 }}>Everything after # never leaves the phone. Top-ups “С карты другого банка” are recorded as BCC → Kaspi transfers.</p>
+      <label className="field" style={{ marginTop: 10 }}><span>Try a notification</span><textarea className="input" rows={3} style={{ height: 'auto', padding: 12 }} value={test} onChange={(e) => setTest(e.target.value)} /></label>
+      <button className="btn ghost wide" style={{ marginTop: 10 }} onClick={async () => {
+        const t = await intakeFromHash(`#/intake?src=kaspi&title=Kaspi%20Gold&text=${encodeURIComponent(test)}`)
+        toast(!t ? 'No amount found in that text' : t.type === 'transfer' ? `Recorded BCC → Kaspi, ${fmt(t.amount)}` : `Got ${fmt(t.amount)}${t.status === 'inbox' ? ', sent to Inbox' : ', sorted by rule'}`)
+      }}>Send test</button>
     </>
   )
 }

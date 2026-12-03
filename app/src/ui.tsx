@@ -1,6 +1,6 @@
 import { AnimatePresence, motion, useDragControls } from 'framer-motion'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { createContext, useCallback, useContext, useState, type CSSProperties, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { db, CLASS_KINDS, prefsOf, type Envelope, type Tx, type Account } from './db'
 import { fmt, fmtDate, fmtTime } from './logic'
@@ -58,6 +58,41 @@ export function ToastHost({ children }: { children: ReactNode }) {
 
 /* ---------- sheet ---------- */
 
+/**
+ * Android back button / back gesture closes the topmost open sheet instead of leaving the screen.
+ * Each open sheet pushes a history entry; closing it from the UI pops that entry again.
+ */
+const sheetStack: { id: number; close: () => void }[] = []
+let sheetSeq = 0
+let ignorePop = 0
+if (typeof window !== 'undefined') {
+  window.addEventListener('popstate', () => {
+    if (ignorePop > 0) { ignorePop--; return }
+    const top = sheetStack.pop()
+    top?.close()
+  })
+}
+
+function useBackCloses(open: boolean, onClose: () => void) {
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
+  useEffect(() => {
+    if (!open) return
+    const id = ++sheetSeq
+    sheetStack.push({ id, close: () => closeRef.current() })
+    history.pushState({ sheet: id }, '')
+    return () => {
+      const i = sheetStack.findIndex((x) => x.id === id)
+      if (i >= 0) {
+        // closed from the UI (tap outside, button, swipe): drop our history entry without triggering a close —
+        // unless the user already navigated somewhere else from inside the sheet; then leave history alone
+        sheetStack.splice(i, 1)
+        if ((history.state as { sheet?: number } | null)?.sheet === id) { ignorePop++; history.back() }
+      }
+    }
+  }, [open])
+}
+
 export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title?: string; children: ReactNode }) {
   // drag to close only from the grab bar, so lists inside the sheet can scroll and be reordered
   const controls = useDragControls()
@@ -65,6 +100,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
   const [opens, setOpens] = useState(0)
   const [wasOpen, setWasOpen] = useState(open)
   if (open !== wasOpen) { setWasOpen(open); if (open) setOpens(opens + 1) }
+  useBackCloses(open, onClose)
   // portal to <body>: a parent with transform or backdrop-filter would otherwise trap the fixed sheet inside it
   return createPortal(
     <AnimatePresence>
@@ -247,3 +283,38 @@ export const IconMore = I('M4 6h16M4 12h16M4 18h10')
 export const IconPlus = I('M12 5v14M5 12h14')
 export const IconPlan = I('M4 20V10M10 20V4M16 20v-7M22 20H2')
 export const IconSettings = I('M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z')
+
+/* ---------- screen header: large title that collapses into a compact bar on scroll ---------- */
+
+function useScrolledPast(px: number) {
+  const [past, setPast] = useState(() => typeof window !== 'undefined' && window.scrollY > px)
+  useEffect(() => {
+    const on = () => setPast(window.scrollY > px)
+    on()
+    window.addEventListener('scroll', on, { passive: true })
+    return () => window.removeEventListener('scroll', on)
+  }, [px])
+  return past
+}
+
+export function ScreenHeader({ title, back, right }: { title: string; back?: boolean; right?: ReactNode }) {
+  const compact = useScrolledPast(44)
+  const goBack = () => (history.length > 1 ? history.back() : (location.hash = '#/more'))
+  return (
+    <>
+      <div className={`topbar${compact ? ' on' : ''}`} aria-hidden={!compact}>
+        {back ? <button className="topbar-back" onClick={goBack} aria-label="Back" tabIndex={compact ? 0 : -1}><IconBack /></button> : <span />}
+        <span className="topbar-title">{title}</span>
+        <span className="topbar-right">{compact ? right : null}</span>
+      </div>
+      <header className="screen-head">
+        {back && <button className="head-back" onClick={goBack} aria-label="Back"><IconBack /></button>}
+        <h1>{title}</h1>
+        {right && <span className="head-right">{right}</span>}
+      </header>
+    </>
+  )
+}
+
+export const IconBack = I('M15 5l-7 7 7 7')
+export const IconChevron = I('M9 5l7 7-7 7')

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { db, setSetting, type ClassKind, type Tx } from '../db'
 import { fmt, fmtDate, fmtTime, learnRule, normMerchant, suggestFor } from '../logic'
 import { splitClass, useSheets } from '../sheets'
-import { EnvelopeChips, KindChips, Sheet, useToast, type Data } from '../ui'
+import { EnvelopeChips, KindChips, ScreenHeader, Sheet, useToast, type Data } from '../ui'
 
 /** Inbox income + expense of the same amount within a week: money that only passed through. */
 function findPairs(items: Tx[], dismissed: string[]) {
@@ -43,15 +43,12 @@ export default function Inbox({ data }: { data: Data }) {
 
   return (
     <>
-      <div className="between">
-        <h1>Inbox</h1>
-        {items.length > 0 && (
-          <div className="seg small-seg" role="tablist" aria-label="View">
-            <button aria-pressed={mode === 'cards'} onClick={() => setMode('cards')}>Cards</button>
-            <button aria-pressed={mode === 'list'} onClick={() => setMode('list')}>By place</button>
-          </div>
-        )}
-      </div>
+      <ScreenHeader title="Inbox" right={items.length > 0 && (
+        <div className="seg small-seg" role="tablist" aria-label="View">
+          <button aria-pressed={mode === 'cards'} onClick={() => setMode('cards')}>Cards</button>
+          <button aria-pressed={mode === 'list'} onClick={() => setMode('list')}>By place</button>
+        </div>
+      )} />
       <p className="muted" style={{ margin: '6px 0 0', fontSize: 14 }}>
         {items.length ? `${items.length} to sort. ${mode === 'cards' ? 'Swipe left if it was yours, right if it was for the class.' : 'Sort a whole place at once. The app remembers it next time.'}` : ''}
       </p>

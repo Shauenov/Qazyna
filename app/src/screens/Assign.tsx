@@ -3,7 +3,7 @@ import { useRef, useState, type CSSProperties } from 'react'
 import { db, uid, type Envelope } from '../db'
 import { allocate } from '../budget'
 import { accountBalances, budgetSplit, envelopeBalances, fmt, planOf } from '../logic'
-import { AmountPad, Sheet, useToast, type Data } from '../ui'
+import { AmountPad, ScreenHeader, Sheet, useToast, type Data } from '../ui'
 
 const COIN = 'coin'
 type Move = { from: string; to: string }
@@ -55,10 +55,7 @@ export default function Assign({ data }: { data: Data }) {
 
   return (
     <>
-      <div className="between">
-        <h1>Assign money</h1>
-        <a className="link" href="#/">Done</a>
-      </div>
+      <ScreenHeader title="Assign money" back />
       <p className="muted" style={{ fontSize: 14, margin: '6px 0 0' }}>
         Your envelopes live inside {home?.name ?? 'your budget account'}, like its sub-accounts. Drag the coin onto an envelope to move free money into it; drag an envelope's icon onto another, or back onto the coin. Or just tap an envelope.
       </p>
