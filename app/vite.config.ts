@@ -29,7 +29,7 @@ export default defineConfig({
           { name: 'Open Inbox', short_name: 'Inbox', url: './#/inbox' },
         ],
       },
-      workbox: { globPatterns: ['**/*.{js,css,html,svg,woff2}'] },
+      workbox: { globPatterns: ['**/*.{js,mjs,css,html,svg,woff2}'], maximumFileSizeToCacheInBytes: 3_000_000 },
     }),
   ],
 })

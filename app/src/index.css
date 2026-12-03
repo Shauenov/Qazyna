@@ -255,3 +255,6 @@ a.btn { text-decoration: none; }
 .badge-tile.locked { color: var(--dim); }
 .wrapped-card { border-color: #B28DFF; background: linear-gradient(135deg, rgba(178,141,255,.22), rgba(255,111,145,.12) 60%, rgba(22,28,69,.72)); }
 .section-link { display: flex; align-items: center; justify-content: space-between; gap: 12px; text-decoration: none; margin-top: 18px; }
+.steps { margin: 0 0 12px; padding-left: 20px; display: grid; gap: 6px; font-size: 14px; color: var(--milk); }
+.steps li::marker { color: var(--mist); font-weight: 700; }
+code.url { display: block; font-size: 12px; word-break: break-all; background: var(--ink-3); padding: 10px; border-radius: 10px; }

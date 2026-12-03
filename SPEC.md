@@ -69,6 +69,9 @@ Enter current balances (BCC sectors, Kaspi, Cash) + import 2–3 months of Kaspi
 
 ## Phases
 1. **Core** ✅: data model, onboarding, envelopes, Distribute, manual add, Inbox with swipes, transfers/borrowed, Class Fund + report, Safe-to-spend home, backup, PWA install, design system.
-2. **Automation**: notification intake (needs real notification samples), Kaspi PDF import (needs sample), merchant rules.
+2. **Automation** (built, partly verified): notification intake via MacroDroid (`#/intake?src=kaspi&title=…&text=…`, text last so a raw `&` is safe), Kaspi PDF statement import with de-duplication, merchant rules.
+   - Matches the real Kaspi top-up push shape `Пополнение: <amount> ₸ / С карты другого банка / Доступно: <balance> ₸` → recorded as a BCC → Kaspi transfer; the "Доступно" balance is kept to help match accounts.
+   - Kaspi does not pop up notifications for Kaspi QR payments, transfers to Kaspi clients, the Payments service and Kaspi Shop orders (Kaspi guide), so the weekly statement import covers them.
+   - Purchase/transfer push shape and statement row layout (`dd.mm.yy ± 1 234,00 ₸ Операция Детали`) are assumed until checked on a real statement. Tests: `npm test` in `app/`.
 3. **Planning** ✅: Class Events, Goals, Subscriptions (with detection), Wishlist, Debts, Weekly Check-in, Inbox streak. Navigation: Home · Inbox · + · Class · Plan; settings behind the gear on Home.
 4. **Fun** ✅: Monthly Wrapped (story slides; offered on Home for a week after payday, current period from Plan), 13 badges with unlock toasts, no-spend calendar in Plan. Gemini month review still open.

@@ -1,3 +1,4 @@
+import { parseNotification, type Parsed } from './parse'
 import { db, uid, getSetting, setSetting, ALL_TABLES, type Account, type Envelope, type Tx, type Owner, type ClassKind } from './db'
 
 const DAY = 86_400_000
@@ -204,63 +205,55 @@ export async function suggestFor(merchant?: string) {
 
 /* ---------- intake (notifications via MacroDroid → #/intake?...) ---------- */
 
-const IN_WORDS = /(пополнени|поступлени|зачислени|вам перев|получен|входящ|кешбэк|cashback|возврат)/i
-const OUT_WORDS = /(покупк|оплат|перевод|списани|снятие)/i
+export { parseNotification } from './parse'
 
-export interface Parsed { amount: number; direction: 'in' | 'out'; merchant?: string }
-
-export function parseNotification(text: string): Parsed | null {
-  const m = text.match(/(\d{1,3}(?:[  ]\d{3})+|\d+)(?:[.,](\d{1,2}))?\s*(₸|тг|kzt|т\b)/i)
-  if (!m) return null
-  const amount = Math.round(Number(m[1].replace(/[  ]/g, '') + (m[2] ? `.${m[2]}` : '')))
-  if (!amount) return null
-  const direction: 'in' | 'out' = IN_WORDS.test(text) && !/покупк|оплат/i.test(text) ? 'in' : OUT_WORDS.test(text) ? 'out' : 'out'
-  const merchant = text
-    .replace(m[0], ' ')
-    .replace(/(покупка|оплата|перевод|пополнение|поступление|зачисление|баланс[^.]*|доступно[^.]*|kaspi gold|kaspi|bcc|карта\s*\*?\d+)/gi, ' ')
-    .replace(/[:•|]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 40)
-  return { amount, direction, merchant: merchant || undefined }
-}
-
-/** Handle `#/intake?text=...&src=kaspi` or `#/intake?amount=2350&dir=out&merchant=Magnum&src=kaspi`. */
+/**
+ * Handle `#/intake?src=kaspi&title=...&text=...` (or `amount=&dir=&merchant=` for manual tests).
+ * Returns the stored transaction, or null when nothing usable / a duplicate.
+ */
 export async function intakeFromHash(hash: string): Promise<Tx | null> {
-  const q = new URLSearchParams(hash.split('?')[1] ?? '')
+  const query = hash.split('?').slice(1).join('?')
+  // text goes last and may contain raw "&" (e.g. "MAGNUM CASH&CARRY") when MacroDroid doesn't encode it
+  const ti = query.indexOf('text=')
+  const q = new URLSearchParams(ti >= 0 ? query.slice(0, ti) : query)
   const src = (q.get('src') ?? 'kaspi').toLowerCase()
-  const text = q.get('text') ?? ''
+  const title = q.get('title') ?? ''
+  const rawText = ti >= 0 ? query.slice(ti + 5) : ''
+  let text = rawText
+  try { text = decodeURIComponent(rawText.replace(/\+/g, ' ')) } catch { /* not encoded: keep as is */ }
   let parsed: Parsed | null = null
-  if (q.get('amount')) parsed = { amount: Math.round(Number(q.get('amount'))), direction: q.get('dir') === 'in' ? 'in' : 'out', merchant: q.get('merchant') ?? undefined }
-  else if (text) parsed = parseNotification(text)
+  if (q.get('amount')) parsed = { amount: Math.round(Number(q.get('amount'))), direction: q.get('dir') === 'in' ? 'in' : 'out', kind: 'other', merchant: q.get('merchant') ?? undefined }
+  else if (text) parsed = parseNotification(text, title)
   if (!parsed || !parsed.amount) return null
 
-  // de-dupe identical notification within 3 minutes
+  const accountId = src.includes('bcc') || /bcc|центркредит/i.test(title) ? 'bcc' : src.includes('cash') ? 'cash' : 'kaspi'
+  if (parsed.available !== undefined) await setSetting(`available:${accountId}`, { amount: parsed.available, at: new Date().toISOString() })
+
+  // de-dupe the same notification arriving twice within 3 minutes
   const since = new Date(Date.now() - 3 * 60_000).toISOString()
   const recent = await db.txs.where('date').above(since).toArray()
-  if (recent.some((t) => t.amount === parsed!.amount && (t.raw === text || normMerchant(t.merchant) === normMerchant(parsed!.merchant)))) return null
+  if (recent.some((t) => t.amount === parsed!.amount && (t.raw === text || (!!parsed!.merchant && normMerchant(t.merchant) === normMerchant(parsed!.merchant))))) return null
 
-  const accountId = src.includes('bcc') ? 'bcc' : src.includes('cash') ? 'cash' : 'kaspi'
-  const tx: Tx = {
-    id: uid(),
-    date: new Date().toISOString(),
-    type: parsed.direction === 'in' ? 'income' : 'expense',
-    amount: parsed.amount,
-    status: 'inbox',
-    source: 'notification',
-    accountId,
-    merchant: parsed.merchant,
-    raw: text || undefined,
+  const base = { id: uid(), date: new Date().toISOString(), amount: parsed.amount, source: 'notification' as const, raw: text || undefined }
+
+  // top-up of Kaspi from another bank's card = the user moving money from BCC
+  if (parsed.fromOtherBank && accountId === 'kaspi') {
+    const tx: Tx = { ...base, type: 'transfer', status: 'done', accountId: 'bcc', toAccountId: 'kaspi', merchant: 'BCC → Kaspi' }
+    await db.txs.add(tx)
+    return tx
   }
-  // auto-sort when a rule is confident
+
+  const tx: Tx = { ...base, type: parsed.direction === 'in' ? 'income' : 'expense', status: 'inbox', accountId, merchant: parsed.merchant }
   const rule = parsed.direction === 'out' ? await suggestFor(tx.merchant) : undefined
-  if (rule && rule.hits >= 3) {
-    tx.status = 'done'
-    if (rule.owner === 'class') { tx.envelopeId = 'class-spend'; tx.classKind = rule.classKind ?? 'other' }
-    else tx.envelopeId = rule.envelopeId
-  }
+  if (rule && rule.hits >= 3) applyRule(tx, rule)
   await db.txs.add(tx)
   return tx
+}
+
+export function applyRule(tx: Tx, rule: { owner: Owner; envelopeId?: string; classKind?: ClassKind }) {
+  tx.status = 'done'
+  if (rule.owner === 'class') { tx.envelopeId = 'class-spend'; tx.classKind = rule.classKind ?? 'other' }
+  else tx.envelopeId = rule.envelopeId
 }
 
 /* ---------- backup ---------- */
