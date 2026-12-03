@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from 'framer-motion'
+import { motion } from 'framer-motion'
 import { useEffect, useState } from 'react'
 import { seedIfEmpty, setSetting } from './db'
 import { fmt, intakeFromHash } from './logic'
@@ -72,21 +72,20 @@ function Shell({ data }: { data: Data }) {
   }, [data, earned, toast])
 
   // streak: a day counts once the Inbox is empty while you're in the app
-  const days = (data.settings.streakDays as string[] | undefined) ?? []
+  const days = data.settings.streakDays as string[] | undefined
+  const doneToday = days?.includes(todayKey()) ?? false
   useEffect(() => {
-    const k = todayKey()
-    if (inbox === 0 && !days.includes(k)) setSetting('streakDays', [...days.slice(-400), k])
-  }, [inbox, days])
+    if (inbox === 0 && !doneToday) setSetting('streakDays', [...(days ?? []).slice(-400), todayKey()])
+  }, [inbox, doneToday]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (route === 'wrapped') return <Wrapped data={data} />
 
   return (
     <>
-      <AnimatePresence mode="wait">
-        <motion.main key={route} className="app" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
-          <Screen data={data} />
-        </motion.main>
-      </AnimatePresence>
+      {/* no exit animation to wait for: switching screens must never stall (e.g. while the app is in the background) */}
+      <motion.main key={route} className="app" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18 }}>
+        <Screen data={data} />
+      </motion.main>
       <nav className="nav" aria-label="Main">
         <a href="#/" aria-current={route === 'home' ? 'page' : undefined}><IconHome />Home</a>
         <a href="#/inbox" aria-current={route === 'inbox' ? 'page' : undefined}><IconInbox />Inbox{inbox > 0 && <span className="badge">{inbox}</span>}</a>

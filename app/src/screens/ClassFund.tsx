@@ -3,6 +3,7 @@ import { useState, type CSSProperties } from 'react'
 import { CLASS_KINDS, db, uid, type ClassEvent } from '../db'
 import { classIncome, envelopeBalances, fmt, fmtDate, planOf } from '../logic'
 import { splitClass, useSheets } from '../sheets'
+import { incomeDue } from '../budget'
 import { Capsule, Sheet, TxRow, useToast, type Data } from '../ui'
 
 const KIND_COLORS: Record<string, string> = { activities: '#A6E36A', items: '#4FA8FF', food: '#F5B53D', other: '#B28DFF' }
@@ -120,10 +121,8 @@ function FundReminder({ data }: { data: Data }) {
   const toast = useToast()
   const src = classIncome(data)
   const now = new Date()
-  const from = new Date(now.getFullYear(), now.getMonth(), 1)
-  const got = data.txs.some((t) => t.type === 'income' && t.incomeKind === 'class' && !t.eventId && new Date(t.date) >= from && t.status === 'done')
   const [amount, setAmount] = useState(src?.amount ? String(src.amount) : '')
-  if (!src || got || now.getDate() < Math.max(1, src.day - 2)) return null
+  if (!src || !incomeDue(src, data.txs, now, 25, data.settings.trackingStart ? new Date(data.settings.trackingStart as string) : undefined)) return null
   const month = now.toLocaleDateString('en-GB', { month: 'long' })
   async function record() {
     const value = Number(amount.replace(/\D/g, '')) || 0

@@ -68,8 +68,13 @@ function AddForm({ data, opts, done }: { data: Data; opts: AddOpts; done: (distr
   const mine = data.envs.filter((e) => e.owner === 'me' && !e.goal)
   const cls = data.envs.filter((e) => e.owner === 'class')
 
+  // amount filled in from the chosen income source; replaced when the source changes, unless the user typed their own
+  const [autoAmount, setAutoAmount] = useState<number | null>(opts.amount ?? null)
   useEffect(() => {
-    if (mode === 'income') { setAccountId(source?.accountId ?? 'bcc'); if (source?.amount && !amount) setAmount(source.amount) }
+    if (mode === 'income') {
+      setAccountId(source?.accountId ?? 'bcc')
+      if (!amount || amount === autoAmount) { const next = source?.amount ?? 0; setAmount(next); setAutoAmount(next) }
+    }
     if (mode === 'transfer') { setAccountId('bcc'); setToAccountId('kaspi') }
   }, [mode, sourceId]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -213,9 +218,9 @@ function DistributeForm({ data, txId, done }: { data: Data; txId: string; done: 
   const mine = data.envs.filter((e) => e.owner === 'me')
   const bal = envelopeBalances(data.txs)
   const source = data.allIncomes.find((x) => x.id === tx?.sourceId)
-  // the main income starts a new period; any other income tops up the current one
-  const isMain = source ? source.main : true
+  // the newest main income starts a new period; any other income (or an older main one) tops up the current period
   const periodStart = data.settings.periodStart as string | undefined
+  const isMain = (source ? source.main : true) && (!periodStart || !tx || tx.date > periodStart)
   const already = new Map<string, number>()
   if (!isMain && periodStart) for (const t of data.txs) if (t.type === 'income' && t.status === 'done' && t.id !== txId && t.date >= periodStart) t.allocations?.forEach((a) => already.set(a.envelopeId, (already.get(a.envelopeId) ?? 0) + a.amount))
   const [alloc, setAlloc] = useState<Record<string, number>>(() => allocate(tx?.amount ?? 0, mine, already))

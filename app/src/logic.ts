@@ -1,6 +1,6 @@
 import { parseNotification, type Parsed } from './parse'
-import { effectivePlan, expectedIncome, lastOccurrence, nextPayday } from './budget'
-import { db, uid, getSetting, setSetting, ALL_TABLES, type Account, type Envelope, type Tx, type Owner, type ClassKind, type IncomeSource } from './db'
+import { effectivePlan, expectedIncome, period, type Period } from './budget'
+import { db, uid, getSetting, setSetting, ALL_TABLES, DEFAULT_INCOMES, type Account, type Envelope, type Tx, type Owner, type ClassKind, type IncomeSource } from './db'
 
 const DAY = 86_400_000
 
@@ -71,34 +71,9 @@ export function accountBalances(accounts: Account[], txs: Tx[]): Map<string, num
   return m
 }
 
-/* ---------- period (payday to payday) ---------- */
+/* ---------- period (payday to payday): see budget.ts ---------- */
 
-export interface Period {
-  start: Date
-  nextPay: Date
-  daysLeft: number
-  daysTotal: number
-  elapsed: number // 0..1
-}
-
-/**
- * Budget period. With a main income: from its last arrival (or its usual day) to its next usual day.
- * Without one: the calendar month.
- */
-export function period(startIso: string | null, mainDay: number | null, now = new Date()): Period {
-  let start: Date, nextPay: Date
-  if (mainDay) {
-    start = startIso ? new Date(startIso) : lastOccurrence(mainDay, now)
-    nextPay = nextPayday(start, mainDay)
-  } else {
-    start = new Date(now.getFullYear(), now.getMonth(), 1)
-    nextPay = new Date(now.getFullYear(), now.getMonth() + 1, 1)
-  }
-  const daysTotal = Math.max(1, Math.round((nextPay.getTime() - start.getTime()) / DAY))
-  const daysLeft = Math.max(1, Math.ceil((nextPay.getTime() - now.getTime()) / DAY))
-  const elapsed = Math.min(1, Math.max(0, (now.getTime() - start.getTime()) / (nextPay.getTime() - start.getTime())))
-  return { start, nextPay, daysLeft, daysTotal, elapsed }
-}
+export { period, type Period } from './budget'
 
 type Budgety = { settings: Record<string, unknown>; incomes: IncomeSource[]; envs: Envelope[] }
 
@@ -312,6 +287,8 @@ export async function importBackup(file: File) {
       await t.clear()
       if (Array.isArray(data[t.name])) await (t as unknown as { bulkPut: (x: unknown[]) => Promise<unknown> }).bulkPut(data[t.name])
     }
+    // backups from before income sources existed: start with the defaults instead of none
+    if ((await db.incomes.count()) === 0) await db.incomes.bulkPut(DEFAULT_INCOMES)
   })
 }
 

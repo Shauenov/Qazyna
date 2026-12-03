@@ -3,7 +3,7 @@ import { CheckIn } from '../checkin'
 import { EnvelopeEditor } from '../envelopes'
 import { advise, envelopeBalances, fmt, fmtDate, periodOf, planOf, safeToSpendToday } from '../logic'
 import { checkinDue, planAdvice, streak } from '../plan'
-import { dayIn } from '../budget'
+import { incomeDue } from '../budget'
 import { setSetting } from '../db'
 import { useSheets } from '../sheets'
 import { Capsule, IconSettings, Sheet, TxRow, type Data } from '../ui'
@@ -27,15 +27,9 @@ export default function Home({ data }: { data: Data }) {
     && Date.now() - p.start.getTime() < 7 * 86_400_000
     && data.txs.some((t) => t.type === 'expense' && new Date(t.date) < p.start)
   const pendingIncome = data.txs.find((t) => t.type === 'income' && t.status === 'inbox' && t.incomeKind === 'stipend')
-  // personal incomes whose usual day has come this month but nothing from them is recorded since
-  const dueIncomes = data.incomes.filter((src) => {
-    if (src.target !== 'me') return false
-    const expected = dayIn(new Date().getFullYear(), new Date().getMonth(), src.day)
-    const late = (Date.now() - expected.getTime()) / 86_400_000
-    if (late < 0 || late > 12) return false
-    const since = new Date(expected.getTime() - 6 * 86_400_000)
-    return !data.txs.some((t) => t.type === 'income' && t.sourceId === src.id && new Date(t.date) >= since)
-  })
+  // personal incomes whose usual day has passed with nothing recorded from them yet
+  const tracking = data.settings.trackingStart ? new Date(data.settings.trackingStart as string) : undefined
+  const dueIncomes = data.incomes.filter((src) => src.target === 'me' && incomeDue(src, data.txs, new Date(), 12, tracking))
   const recent = data.txs.filter((t) => t.status === 'done' && t.type !== 'opening').slice(0, 6)
   const hour = new Date().getHours()
 

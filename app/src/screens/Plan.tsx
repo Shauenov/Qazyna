@@ -110,7 +110,7 @@ function Wishlist({ data, onNew }: { data: Data; onNew: () => void }) {
   async function buy(id: string) {
     const w = data.wishes.find((x) => x.id === id)!
     await db.transaction('rw', db.txs, db.wishes, async () => {
-      await db.txs.add({ id: uid(), date: new Date().toISOString(), type: 'expense', amount: w.price, status: 'done', source: 'manual', accountId: 'kaspi', envelopeId: w.envelopeId, merchant: w.name })
+      await db.txs.add({ id: uid(), date: new Date().toISOString(), type: 'expense', amount: w.price, status: 'done', source: 'manual', accountId: data.accounts.find((a) => a.id === 'kaspi')?.id ?? data.accounts[0]?.id, envelopeId: data.envs.some((e) => e.id === w.envelopeId) ? w.envelopeId : 'buffer', merchant: w.name })
       await db.wishes.update(id, { status: 'bought', decidedAt: new Date().toISOString() })
     })
     toast(`Bought. ${fmt(w.price)} from ${data.envs.find((e) => e.id === w.envelopeId)?.name}`)
@@ -160,7 +160,8 @@ function WishForm({ data, done }: { data: Data; done: () => void }) {
   const toast = useToast()
   const [name, setName] = useState('')
   const [price, setPrice] = useState('')
-  const [envelopeId, setEnvelopeId] = useState('personal')
+  const mineEnvs = data.envs.filter((e) => e.owner === 'me' && !e.goal)
+  const [envelopeId, setEnvelopeId] = useState(mineEnvs.find((e) => e.id === 'personal')?.id ?? mineEnvs[0]?.id ?? 'buffer')
   return (
     <div className="stack">
       <label className="field"><span>What do you want?</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Headphones" /></label>
@@ -216,7 +217,8 @@ function SubForm({ data, done }: { data: Data; done: () => void }) {
   const [name, setName] = useState('')
   const [amount, setAmount] = useState('')
   const [day, setDay] = useState('')
-  const [envelopeId, setEnvelopeId] = useState('growth')
+  const subEnvs = data.envs.filter((e) => e.owner === 'me' && !e.goal)
+  const [envelopeId, setEnvelopeId] = useState(subEnvs.find((e) => e.id === 'growth')?.id ?? subEnvs[0]?.id ?? 'buffer')
   return (
     <div className="stack">
       <label className="field"><span>Name</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Claude Pro" /></label>
