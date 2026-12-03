@@ -196,7 +196,7 @@ function NotificationsPage() {
       <p className="page-note">Card payments and top-ups can reach the Inbox the moment they happen. Set it up once in the free MacroDroid app.</p>
       <ol className="steps">
         <li>Install Qazyna on the home screen (Chrome menu → Install app).</li>
-        <li>MacroDroid → Add macro → Trigger: Notification received → app Kaspi.kz. Allow notification access.</li>
+        <li>MacroDroid → Add macro → Triggers +. Tap the search icon and type “Notification”, or open Applications → Notification. Choose “Notification received”, select the Kaspi.kz app, any content. Allow notification access when asked.</li>
         <li>Action: Web interactions → Open website, with the address below. Insert the notification title and text variables from the “…” menu.</li>
         <li>For BCC, repeat with its app and change src=kaspi to src=bcc.</li>
       </ol>
